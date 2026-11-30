@@ -86,7 +86,7 @@ object DashboardPagesLogic {
 }
 
 class DashboardPagesRepository(private val context: Context) {
-    private val pagesJsonKey = stringPreferencesKey("dashboard_pages_v1")
+    private val pagesJsonKey = stringPreferencesKey("dashboard_pages_v2")
 
     val pages: Flow<List<DashboardPage>> = context.dashboardPagesStore.data.map { prefs ->
         DashboardPagesLogic.decodePages(prefs[pagesJsonKey].orEmpty())

@@ -20,15 +20,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircleOutline
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.NightlightRound
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -38,11 +35,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smarthub.launcher.data.WeatherMapper
+import com.smarthub.launcher.data.model.ActiveTimerItem
 import com.smarthub.launcher.data.model.DashboardPage
 import com.smarthub.launcher.data.model.HubWidgetType
 import com.smarthub.launcher.data.model.SmartHomeDevice
@@ -90,12 +89,12 @@ data class DashboardActions(
 )
 
 /**
- * Dynamically renders ANY user-customized [DashboardPage] and its chosen [HubWidgetType] list.
- * Adapts cleanly for:
- * - Full Music & Lyrics pages
- * - Classic Home Glance pages (Hero Clock + 2x2 Grid)
- * - Smart Home + Small Now Playing (or any companion widgets) pages
- * - Arbitrary user-composed custom pages
+ * Dynamically renders ANY user-customized [DashboardPage], matching the clean Pure Black
+ * Flat Square Smart Hub mockup:
+ * - Frameless giant Clock & Date directly on the canvas (centered when Clock-Only,
+ *   left hero column when paired with 1-3 clean stacked cards on the right)
+ * - Full Music & Live Synced Lyrics split stage on Music page
+ * - Compact Now Playing + Smart Home Control Tile Grid on Smart Home page
  */
 @Composable
 fun DashboardPageCanvas(
@@ -162,7 +161,7 @@ fun DashboardPageCanvas(
                     onLaunchYouTubeMusic = actions.onLaunchYouTubeMusic,
                     onGrantNotificationAccess = actions.onGrantNotificationAccess,
                     modifier = Modifier
-                        .fillMaxWidth(0.65f)
+                        .fillMaxWidth(0.62f)
                         .height(220.dp),
                 )
             }
@@ -170,18 +169,30 @@ fun DashboardPageCanvas(
         return
     }
 
-    // Case 2: Smart Home Dominant Layout (e.g., Small Now Playing + Smart Home Controls + optional extras)
+    // Case 2: Pure Clock-Only Centered Layout (exact mockup Clock-Only look!)
+    if (widgets.size == 1 && widgets.first() == HubWidgetType.CLOCK_HERO) {
+        FramelessHeroClock(
+            status = status,
+            glance = glance,
+            style = style,
+            centered = true,
+            modifier = modifier.fillMaxSize(),
+        )
+        return
+    }
+
+    // Case 3: Smart Home Dominant Layout (e.g., Small Now Playing + Smart Home Controls)
     if (HubWidgetType.SMART_HOME_TILES in widgets && widgets.size >= 2) {
         val companions = widgets.filterNot { it == HubWidgetType.SMART_HOME_TILES }
         Row(
             modifier = modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Column(
                 modifier = Modifier
                     .weight(0.36f)
                     .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
             ) {
                 companions.forEach { widgetType ->
                     RenderSingleWidget(
@@ -189,8 +200,7 @@ fun DashboardPageCanvas(
                         status = status,
                         glance = glance,
                         showMusicLyrics = showMusicLyrics,
-                        installedAppCount = installedAppCount,
-                        quickAppCount = quickAppCount,
+                        compact = companions.size >= 2,
                         style = style,
                         actions = actions,
                         modifier = Modifier
@@ -216,56 +226,77 @@ fun DashboardPageCanvas(
         return
     }
 
-    // Case 3: Hero Clock + Companion Glance Grid (Classic Lenovo Smart Hub Default Home Layout)
+    // Case 4: Classic Mockup Split — Frameless Left Hero Clock + Clean Right Glance Stack
     if (HubWidgetType.CLOCK_HERO in widgets && widgets.size >= 2) {
         val companions = widgets.filterNot { it == HubWidgetType.CLOCK_HERO }
         Row(
-            modifier = modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            modifier = modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(32.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            RenderSingleWidget(
-                type = HubWidgetType.CLOCK_HERO,
+            // Left: Frameless Hero Clock directly on canvas (exact mockup aesthetic!)
+            FramelessHeroClock(
                 status = status,
                 glance = glance,
-                showMusicLyrics = showMusicLyrics,
-                installedAppCount = installedAppCount,
-                quickAppCount = quickAppCount,
                 style = style,
-                actions = actions,
+                centered = false,
                 modifier = Modifier
-                    .weight(0.44f)
+                    .weight(0.50f)
                     .fillMaxHeight(),
             )
 
-            // 2x2 or stacked right column
-            val rows = companions.chunked(2)
-            Column(
-                modifier = Modifier
-                    .weight(0.56f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                rows.forEach { rowWidgets ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        rowWidgets.forEach { widgetType ->
-                            RenderSingleWidget(
-                                type = widgetType,
-                                status = status,
-                                glance = glance,
-                                showMusicLyrics = showMusicLyrics,
-                                installedAppCount = installedAppCount,
-                                quickAppCount = quickAppCount,
-                                style = style,
-                                actions = actions,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                            )
+            // Right: Clean vertical stack (1-3 cards) or balanced 2x2 if 4+ cards
+            if (companions.size <= 3) {
+                Column(
+                    modifier = Modifier
+                        .weight(0.50f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                ) {
+                    companions.forEach { widgetType ->
+                        RenderSingleWidget(
+                            type = widgetType,
+                            status = status,
+                            glance = glance,
+                            showMusicLyrics = showMusicLyrics,
+                            compact = companions.size >= 2,
+                            style = style,
+                            actions = actions,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            } else {
+                val rows = companions.chunked(2)
+                Column(
+                    modifier = Modifier
+                        .weight(0.50f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    rows.forEach { rowWidgets ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            rowWidgets.forEach { widgetType ->
+                                RenderSingleWidget(
+                                    type = widgetType,
+                                    status = status,
+                                    glance = glance,
+                                    showMusicLyrics = showMusicLyrics,
+                                    compact = true,
+                                    style = style,
+                                    actions = actions,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                )
+                            }
                         }
                     }
                 }
@@ -274,15 +305,14 @@ fun DashboardPageCanvas(
         return
     }
 
-    // Case 4: Single widget or general custom 2-column grid
+    // Case 5: Single non-clock widget or arbitrary custom grid
     if (widgets.size == 1) {
         RenderSingleWidget(
             type = widgets.first(),
             status = status,
             glance = glance,
             showMusicLyrics = showMusicLyrics,
-            installedAppCount = installedAppCount,
-            quickAppCount = quickAppCount,
+            compact = false,
             style = style,
             actions = actions,
             modifier = modifier.fillMaxSize(),
@@ -308,8 +338,7 @@ fun DashboardPageCanvas(
                             status = status,
                             glance = glance,
                             showMusicLyrics = showMusicLyrics,
-                            installedAppCount = installedAppCount,
-                            quickAppCount = quickAppCount,
+                            compact = true,
                             style = style,
                             actions = actions,
                             modifier = Modifier
@@ -324,32 +353,144 @@ fun DashboardPageCanvas(
 }
 
 @Composable
+private fun FramelessHeroClock(
+    status: SystemStatus,
+    glance: GlanceDataState,
+    style: HubVisualStyle,
+    centered: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val (timeText, amPmText) = status.displayTime(glance.settings.use24HourOverride)
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = timeText.ifEmpty { "--:--" },
+                style = MaterialTheme.typography.displayLarge.copy(
+                    fontSize = if (centered) 136.sp else 108.sp,
+                    lineHeight = if (centered) 140.sp else 112.sp,
+                    fontWeight = if (centered) FontWeight.ExtraLight else FontWeight.Light,
+                    letterSpacing = if (centered) (-4).sp else (-3).sp,
+                ),
+                color = style.textPrimary,
+            )
+            if (amPmText.isNotEmpty()) {
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = amPmText,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontSize = if (centered) 34.sp else 26.sp,
+                        fontWeight = FontWeight.Light,
+                    ),
+                    color = style.textSecondary,
+                    modifier = Modifier.padding(bottom = if (centered) 20.dp else 16.dp),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = status.dateText,
+            style = MaterialTheme.typography.headlineMedium.copy(
+                fontSize = if (centered) 28.sp else 24.sp,
+                fontWeight = FontWeight.Normal,
+            ),
+            color = style.textSecondary,
+        )
+
+        if (glance.settings.showTimerAlarmPill &&
+            (glance.nextAlarmText != null || glance.activeTimers.isNotEmpty())
+        ) {
+            Spacer(modifier = Modifier.height(18.dp))
+            HomeTimerAlarmPills(
+                nextAlarmText = glance.nextAlarmText,
+                activeTimers = glance.activeTimers,
+                nowElapsedMillis = glance.nowElapsedMillis,
+                style = style,
+                centered = centered,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeTimerAlarmPills(
+    nextAlarmText: String?,
+    activeTimers: List<ActiveTimerItem>,
+    nowElapsedMillis: Long,
+    style: HubVisualStyle,
+    centered: Boolean,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp, if (centered) Alignment.CenterHorizontally else Alignment.Start),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (nextAlarmText != null) {
+            Surface(
+                shape = style.pillShape,
+                color = style.chipBackground,
+                border = BorderStroke(1.dp, style.cardBorder),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Icon(Icons.Rounded.Alarm, null, tint = style.textSecondary, modifier = Modifier.size(16.dp))
+                    Text(nextAlarmText, style = MaterialTheme.typography.labelLarge, color = style.textPrimary)
+                }
+            }
+        }
+
+        activeTimers.take(2).forEach { timer ->
+            val remSec = ((timer.endElapsedMillis - nowElapsedMillis) / 1000L).coerceAtLeast(0L)
+            val fmt = String.format(Locale.getDefault(), "%02d:%02d", remSec / 60L, remSec % 60L)
+            Surface(
+                shape = style.pillShape,
+                color = style.accentWarm.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, style.accentWarm.copy(alpha = 0.35f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Icon(Icons.Rounded.Timer, null, tint = style.accentWarm, modifier = Modifier.size(16.dp))
+                    Text("${timer.label} · $fmt", style = MaterialTheme.typography.labelLarge, color = style.accentWarm)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun RenderSingleWidget(
     type: HubWidgetType,
     status: SystemStatus,
     glance: GlanceDataState,
     showMusicLyrics: Boolean,
-    installedAppCount: Int,
-    quickAppCount: Int,
+    compact: Boolean,
     style: HubVisualStyle,
     actions: DashboardActions,
     modifier: Modifier = Modifier,
 ) {
     when (type) {
-        HubWidgetType.CLOCK_HERO -> ClockHeroWidgetCard(
+        HubWidgetType.CLOCK_HERO -> FramelessHeroClock(
             status = status,
             glance = glance,
-            installedAppCount = installedAppCount,
-            quickAppCount = quickAppCount,
             style = style,
-            onOpenDrawer = actions.onOpenDrawer,
-            onOpenAmbient = actions.onOpenAmbientMode,
-            onPickQuickApps = actions.onOpenQuickAppsPicker,
+            centered = false,
             modifier = modifier,
         )
 
         HubWidgetType.WEATHER -> WeatherWidgetCard(
             glance = glance,
+            compact = compact,
             style = style,
             onClick = actions.onOpenHubSettings,
             modifier = modifier,
@@ -456,118 +597,9 @@ private fun RenderSingleWidget(
 }
 
 @Composable
-private fun ClockHeroWidgetCard(
-    status: SystemStatus,
-    glance: GlanceDataState,
-    installedAppCount: Int,
-    quickAppCount: Int,
-    style: HubVisualStyle,
-    onOpenDrawer: () -> Unit,
-    onOpenAmbient: () -> Unit,
-    onPickQuickApps: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val (timeText, amPmText) = status.displayTime(glance.settings.use24HourOverride)
-
-    Surface(
-        modifier = modifier,
-        shape = style.cardShape,
-        color = style.cardBackground,
-        border = BorderStroke(1.dp, style.cardBorder),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(26.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(Icons.Rounded.Schedule, null, tint = style.accent, modifier = Modifier.size(18.dp))
-                Text(
-                    text = if (status.isCharging) "DOCK STANDBY READY" else "SMART HUB DISPLAY",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (status.isCharging) style.accentCharging else style.accent,
-                    letterSpacing = 1.sp,
-                )
-            }
-
-            Column {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = timeText.ifEmpty { "--:--" },
-                        style = MaterialTheme.typography.displayLarge,
-                        color = style.textPrimary,
-                    )
-                    if (amPmText.isNotEmpty()) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = amPmText,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = style.textSecondary,
-                            modifier = Modifier.padding(bottom = 12.dp),
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(status.dateText, style = MaterialTheme.typography.headlineMedium, color = style.textSecondary)
-
-                glance.nextAlarmText?.let { alarm ->
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(Icons.Rounded.Alarm, null, tint = style.textMuted, modifier = Modifier.size(15.dp))
-                        Text("Next alarm · $alarm", style = MaterialTheme.typography.bodyMedium, color = style.textMuted)
-                    }
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "$installedAppCount apps • $quickAppCount quick apps",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = style.textMuted,
-                )
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MiniActionChip(Icons.Rounded.Apps, "All Apps", style, onOpenDrawer)
-                MiniActionChip(Icons.Rounded.NightlightRound, "Ambient", style, onOpenAmbient)
-                MiniActionChip(Icons.Rounded.Edit, "Pick 5", style, onPickQuickApps)
-            }
-        }
-    }
-}
-
-@Composable
-private fun MiniActionChip(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    style: HubVisualStyle,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        shape = style.pillShape,
-        color = style.chipBackground,
-        border = BorderStroke(1.dp, style.cardBorder),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(icon, label, tint = style.textPrimary, modifier = Modifier.size(16.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge, color = style.textPrimary)
-        }
-    }
-}
-
-@Composable
 private fun WeatherWidgetCard(
     glance: GlanceDataState,
+    compact: Boolean,
     style: HubVisualStyle,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -579,50 +611,98 @@ private fun WeatherWidgetCard(
         border = BorderStroke(1.dp, style.cardBorder),
         modifier = modifier,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
+        val w = glance.weather
+        if (w == null) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(22.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("WEATHER", style = MaterialTheme.typography.labelMedium, color = style.textMuted, letterSpacing = 1.sp)
-                val icon = glance.weather?.let { weatherConditionIcon(it.condition) } ?: Icons.Rounded.WbSunny
-                val tint = glance.weather?.let { weatherConditionTint(it.condition) } ?: style.accentWarm
-                Icon(icon, null, tint = tint, modifier = Modifier.size(26.dp))
-            }
-
-            val w = glance.weather
-            if (w == null) {
-                Column {
-                    Text("Set Location", style = MaterialTheme.typography.titleLarge, color = style.textPrimary)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("WEATHER", style = MaterialTheme.typography.labelMedium, color = style.textMuted, letterSpacing = 1.sp)
                     Spacer(modifier = Modifier.height(4.dp))
+                    Text("Set your city in Settings", style = MaterialTheme.typography.titleMedium, color = style.textPrimary)
                     Text(
-                        text = glance.weatherError ?: "Tap to pick city or enable GPS",
+                        text = glance.weatherError ?: "Tap to search city or use tablet location",
                         style = MaterialTheme.typography.bodyMedium,
                         color = style.textSecondary,
                     )
                 }
-            } else {
-                val useF = glance.settings.useFahrenheit
-                Column {
-                    Text(
-                        text = WeatherMapper.formatTemperature(w.tempF, useF),
-                        style = MaterialTheme.typography.displayMedium.copy(fontSize = 42.sp, lineHeight = 44.sp),
-                        color = style.textPrimary,
-                    )
-                    Text(w.description, style = MaterialTheme.typography.titleMedium, color = style.textPrimary)
-                    Text(
-                        text = "${w.locationName} · H:${WeatherMapper.formatTemperature(w.highF, useF)} L:${WeatherMapper.formatTemperature(w.lowF, useF)}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = style.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                Icon(Icons.Rounded.WbSunny, null, tint = style.accentWarm, modifier = Modifier.size(36.dp))
+            }
+        } else {
+            val useF = glance.settings.useFahrenheit
+            val tempStr = WeatherMapper.formatTemperature(w.tempF, useF)
+            val hiStr = WeatherMapper.formatTemperature(w.highF, useF)
+            val loStr = WeatherMapper.formatTemperature(w.lowF, useF)
+            val icon = weatherConditionIcon(w.condition)
+            val tint = weatherConditionTint(w.condition)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = if (compact) 18.dp else 24.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column {
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = tempStr,
+                                style = MaterialTheme.typography.displayMedium.copy(
+                                    fontSize = if (compact) 46.sp else 54.sp,
+                                    lineHeight = if (compact) 48.sp else 56.sp,
+                                    fontWeight = FontWeight.Light,
+                                ),
+                                color = style.textPrimary,
+                            )
+                            Text(
+                                text = w.description,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = style.textPrimary,
+                                modifier = Modifier.padding(bottom = 6.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "${w.locationName}  ·  H: $hiStr  L: $loStr",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = style.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(icon, null, tint = tint, modifier = Modifier.size(if (compact) 46.dp else 56.dp))
+                }
+
+                if (w.hourly.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = style.cardBorder)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceAround,
+                    ) {
+                        w.hourly.take(3).forEach { hr ->
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(hr.label, style = MaterialTheme.typography.labelMedium, color = style.textMuted)
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = WeatherMapper.formatTemperature(hr.tempF, useF),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = style.textPrimary,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -647,34 +727,38 @@ private fun CalendarWidgetCard(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("GOOGLE CALENDAR", style = MaterialTheme.typography.labelMedium, color = style.textMuted, letterSpacing = 1.sp)
-                Icon(Icons.Rounded.CalendarMonth, null, tint = style.accent, modifier = Modifier.size(20.dp))
+                Text("UP NEXT", style = MaterialTheme.typography.labelMedium, color = style.textMuted, letterSpacing = 1.sp)
+                val first = glance.calendarEvents.firstOrNull()
+                if (first != null) {
+                    val minsUntil = (first.startMillis - System.currentTimeMillis()) / 60_000L
+                    val rel = when {
+                        first.isAllDay -> "All day"
+                        minsUntil <= 0 -> "Now"
+                        minsUntil < 60 -> "in ${minsUntil}m"
+                        else -> "in ${minsUntil / 60}h"
+                    }
+                    Text(rel, style = MaterialTheme.typography.labelMedium, color = style.accent)
+                } else {
+                    Icon(Icons.Rounded.CalendarMonth, null, tint = style.textMuted, modifier = Modifier.size(18.dp))
+                }
             }
 
             if (!glance.hasCalendarPermission) {
-                Column {
-                    Text("Connect Calendar", style = MaterialTheme.typography.titleLarge, color = style.textPrimary)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text("Tap to sync your Google Calendar.", style = MaterialTheme.typography.bodyMedium, color = style.textSecondary)
-                }
+                Text("Tap to connect your synced Google Calendar", style = MaterialTheme.typography.bodyLarge, color = style.textSecondary)
             } else if (glance.calendarEvents.isEmpty()) {
-                Column {
-                    Text("Clear Schedule", style = MaterialTheme.typography.titleLarge, color = style.textPrimary)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text("No upcoming events in 48 hours.", style = MaterialTheme.typography.bodyMedium, color = style.textSecondary)
-                }
+                Text("No upcoming events in the next 48 hours", style = MaterialTheme.typography.bodyLarge, color = style.textSecondary)
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    glance.calendarEvents.take(3).forEach { event ->
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    glance.calendarEvents.take(2).forEach { event ->
                         val timeStr = if (event.isAllDay) {
                             "All day"
                         } else {
@@ -687,12 +771,12 @@ private fun CalendarWidgetCard(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(7.dp)
+                                        .size(8.dp)
                                         .background(
                                             if (event.colorArgb != 0) Color(event.colorArgb) else style.accent,
                                             shape = style.pillShape,
@@ -700,14 +784,14 @@ private fun CalendarWidgetCard(
                                 )
                                 Text(
                                     text = event.title,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = MaterialTheme.typography.bodyLarge,
                                     color = style.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(timeStr, style = MaterialTheme.typography.labelMedium, color = style.textSecondary)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(timeStr, style = MaterialTheme.typography.bodyMedium, color = style.textSecondary)
                         }
                     }
                 }
@@ -734,9 +818,9 @@ private fun TasksTimersWidgetCard(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -762,29 +846,29 @@ private fun TasksTimersWidgetCard(
                     Text("No reminders yet", style = MaterialTheme.typography.bodyMedium, color = style.textSecondary)
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    glance.tasks.take(2).forEach { task ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    glance.tasks.take(3).forEach { task ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onToggleTask(task.id) },
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(16.dp)
+                                    .size(18.dp)
                                     .background(if (task.isDone) style.accent else Color.Transparent, shape = style.controlShape)
                                     .border(1.dp, if (task.isDone) style.accent else style.cardBorder, style.controlShape),
                             ) {
                                 if (task.isDone) {
-                                    Icon(Icons.Rounded.Check, null, tint = Color.Black, modifier = Modifier.size(11.dp))
+                                    Icon(Icons.Rounded.Check, null, tint = Color.Black, modifier = Modifier.size(12.dp))
                                 }
                             }
                             Text(
                                 text = task.title,
-                                style = MaterialTheme.typography.bodyMedium.copy(
+                                style = MaterialTheme.typography.bodyLarge.copy(
                                     textDecoration = if (task.isDone) TextDecoration.LineThrough else TextDecoration.None,
                                 ),
                                 color = if (task.isDone) style.textMuted else style.textPrimary,
@@ -810,7 +894,7 @@ private fun TasksTimersWidgetCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(Icons.Rounded.Timer, null, tint = style.accentWarm, modifier = Modifier.size(18.dp))
-                        Text(formatted, style = MaterialTheme.typography.titleLarge, color = style.accentWarm)
+                        Text("${timer.label} · $formatted", style = MaterialTheme.typography.titleMedium, color = style.accentWarm)
                     }
                     Text(
                         text = "Cancel",
@@ -822,7 +906,7 @@ private fun TasksTimersWidgetCard(
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     listOf(5, 10, 15).forEach { mins ->
                         Surface(
@@ -836,7 +920,7 @@ private fun TasksTimersWidgetCard(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier.padding(vertical = 8.dp),
                             ) {
-                                Text("${mins}m", style = MaterialTheme.typography.labelMedium, color = style.textPrimary)
+                                Text("+${mins}m", style = MaterialTheme.typography.labelMedium, color = style.textPrimary)
                             }
                         }
                     }

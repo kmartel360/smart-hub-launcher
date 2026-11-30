@@ -62,6 +62,7 @@ fun HomeMediaPlayerCard(
     onLaunchSpotify: () -> Unit,
     onLaunchYouTubeMusic: () -> Unit,
     onGrantNotificationAccess: () -> Unit,
+    onOpenAppInfo: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val session = media.activeSession
@@ -128,7 +129,7 @@ fun HomeMediaPlayerCard(
             }
 
             if (!media.hasNotificationAccess) {
-                // One-tap Notification Access setup + Quick Launchers
+                // Two-step Android 15 Restricted Settings + Notification Access setup
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = "Connect Now Playing",
@@ -136,12 +137,27 @@ fun HomeMediaPlayerCard(
                         color = style.textPrimary,
                     )
                     Text(
-                        text = "Allow Notification Access to control Spotify & YouTube Music live.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = "Android 15 blocks Notification Access for sideloaded APKs until unlocked: tap 1. App Info -> menu (⋮ top-right) -> Allow restricted settings, then tap 2. Notification Access.",
+                        style = MaterialTheme.typography.bodySmall,
                         color = style.textSecondary,
-                        maxLines = 2,
+                        maxLines = 3,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (onOpenAppInfo != null) {
+                            Surface(
+                                onClick = onOpenAppInfo,
+                                shape = style.controlShape,
+                                color = style.accentWarm.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, style.accentWarm.copy(alpha = 0.45f)),
+                            ) {
+                                Text(
+                                    text = "1. App Info (⋮ Unlock)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = style.accentWarm,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
                         Surface(
                             onClick = onGrantNotificationAccess,
                             shape = style.controlShape,
@@ -149,7 +165,7 @@ fun HomeMediaPlayerCard(
                             border = BorderStroke(1.dp, style.cardBorderActive),
                         ) {
                             Text(
-                                text = "Enable Now Playing",
+                                text = if (onOpenAppInfo != null) "2. Notification Access" else "Enable Now Playing",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = style.accent,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),

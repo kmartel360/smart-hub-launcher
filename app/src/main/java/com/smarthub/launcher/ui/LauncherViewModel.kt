@@ -1014,6 +1014,10 @@ class LauncherViewModel(
         appsRepository.openSystemSettings()
     }
 
+    fun openOwnAppInfo() {
+        appsRepository.openOwnAppInfo()
+    }
+
     private fun showFeedback(message: String) {
         localState.update { it.copy(feedbackMessage = message) }
     }

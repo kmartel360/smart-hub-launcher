@@ -447,8 +447,12 @@ fun SmartHubLauncherScreen(
                 onRequestCalendarPermission = {
                     permissionLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR))
                 },
+                onOpenOwnAppInfo = viewModel::openOwnAppInfo,
                 onOpenNotificationAccessSettings = {
                     notificationAccessLauncher.launch(viewModel.createNotificationAccessIntent())
+                },
+                onSetDefaultHomeClick = {
+                    homeRoleLauncher.launch(viewModel.createRequestHomeRoleIntent())
                 },
                 onOpenDreamSettings = {
                     dreamSettingsLauncher.launch(viewModel.createDreamSettingsIntent())

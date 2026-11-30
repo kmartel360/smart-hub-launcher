@@ -19,8 +19,8 @@ android {
         applicationId = "com.smarthub.launcher"
         minSdk = 35
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.6.0-gemini"
+        versionCode = 8
+        versionName = "0.6.1-mockup-match"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

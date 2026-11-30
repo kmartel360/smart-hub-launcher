@@ -83,7 +83,9 @@ fun SmartHubSettingsSheet(
     onSelectCity: (CitySearchResult) -> Unit,
     onRequestLocationPermission: () -> Unit,
     onRequestCalendarPermission: () -> Unit,
+    onOpenOwnAppInfo: () -> Unit,
     onOpenNotificationAccessSettings: () -> Unit,
+    onSetDefaultHomeClick: () -> Unit,
     onOpenDreamSettings: () -> Unit,
     onSetSmartHomeProvider: (SmartHomeProvider) -> Unit,
     onSaveHomeAssistant: (String, String) -> Unit,
@@ -300,18 +302,33 @@ fun SmartHubSettingsSheet(
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
-                        Surface(
-                            onClick = onOpenDreamSettings,
-                            shape = style.controlShape,
-                            color = style.accent.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, style.cardBorderActive),
-                        ) {
-                            Text(
-                                text = "Configure Android System Screen Saver (DreamService)",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = style.accent,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                onClick = onSetDefaultHomeClick,
+                                shape = style.controlShape,
+                                color = style.chipBackground,
+                                border = BorderStroke(1.dp, style.cardBorder),
+                            ) {
+                                Text(
+                                    text = "Set Default Home",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = style.textPrimary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                )
+                            }
+                            Surface(
+                                onClick = onOpenDreamSettings,
+                                shape = style.controlShape,
+                                color = style.accent.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, style.cardBorderActive),
+                            ) {
+                                Text(
+                                    text = "Android Screen Saver",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = style.accent,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -596,28 +613,36 @@ fun SmartHubSettingsSheet(
                     }
 
                     SettingsSectionCard(title = "MEDIA (SPOTIFY & YOUTUBE MUSIC)", style = style) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (glance.media.hasNotificationAccess) {
+                                "Connected (${glance.media.sessions.size} active session${if (glance.media.sessions.size == 1) "" else "s"})"
+                            } else {
+                                "Notification Access required for live Now Playing & Lyrics"
+                            },
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = style.textPrimary,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Android 15 sideload note: If blocked as a Restricted Setting, tap 1. App Info → tap ⋮ (top right) → Allow restricted settings, then tap 2. Notification Access.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = style.textMuted,
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                onClick = onOpenOwnAppInfo,
+                                shape = style.controlShape,
+                                color = style.chipBackground,
+                                border = BorderStroke(1.dp, style.cardBorder),
+                            ) {
                                 Text(
-                                    text = if (glance.media.hasNotificationAccess) {
-                                        "Connected (${glance.media.sessions.size} active session${if (glance.media.sessions.size == 1) "" else "s"})"
-                                    } else {
-                                        "Notification Access needed for Now Playing"
-                                    },
-                                    style = MaterialTheme.typography.bodyLarge,
+                                    text = "1. App Info (⋮ Unlock)",
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = style.textPrimary,
-                                )
-                                Text(
-                                    text = "Controls Spotify, YouTube Music & Cast with zero API keys.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = style.textMuted,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                                 )
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
                             Surface(
                                 onClick = onOpenNotificationAccessSettings,
                                 shape = style.controlShape,
@@ -625,8 +650,8 @@ fun SmartHubSettingsSheet(
                                 border = BorderStroke(1.dp, style.cardBorderActive),
                             ) {
                                 Text(
-                                    text = if (glance.media.hasNotificationAccess) "Manage" else "Enable",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    text = if (glance.media.hasNotificationAccess) "2. Manage Access" else "2. Notification Access",
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = style.accent,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                                 )

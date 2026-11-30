@@ -151,6 +151,18 @@ class AppsRepository(
         runCatching { context.startActivity(intent) }
     }
 
+    /**
+     * Opens Android App Info for Smart Hub Launcher itself so sideloaded Android 15 users can
+     * tap the top-right menu (⋮) -> "Allow restricted settings" to unlock Notification Access.
+     */
+    fun openOwnAppInfo() {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", context.packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
     fun launchGeminiApp(): Boolean {
         val candidates = listOf(
             "com.google.android.apps.bard",
