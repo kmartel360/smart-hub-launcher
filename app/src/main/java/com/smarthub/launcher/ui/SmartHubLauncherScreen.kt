@@ -1,9 +1,12 @@
 package com.smarthub.launcher.ui
 
 import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -89,6 +92,29 @@ fun SmartHubLauncherScreen(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) {
         viewModel.onPermissionsChanged()
+    }
+
+    val context = LocalContext.current
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            viewModel.toggleVoiceListening()
+        } else {
+            viewModel.openGeminiOverlay()
+        }
+    }
+
+    val triggerMicListening: () -> Unit = {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            viewModel.toggleVoiceListening()
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
     LaunchedEffect(state.feedbackMessage) {
@@ -346,7 +372,7 @@ fun SmartHubLauncherScreen(
                     coroutineScope.launch { pagerState.animateScrollToPage(target) }
                 },
                 onOpenGeminiOverlay = viewModel::openGeminiOverlay,
-                onLaunchVoiceAssist = viewModel::launchVoiceAssist,
+                onStartVoiceMic = triggerMicListening,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
@@ -367,7 +393,7 @@ fun SmartHubLauncherScreen(
                     viewModel.openSettings()
                 },
                 onOpenGeminiOverlay = viewModel::openGeminiOverlay,
-                onLaunchVoiceAssist = viewModel::launchVoiceAssist,
+                onLaunchVoiceAssist = triggerMicListening,
                 onToggleTask = viewModel::toggleTask,
                 onToggleMusicLyrics = viewModel::toggleMusicLyrics,
                 onSelectMusicUpNext = viewModel::selectMusicUpNext,
@@ -430,6 +456,10 @@ fun SmartHubLauncherScreen(
                 onSetSmartHomeProvider = viewModel::setSmartHomeProvider,
                 onSaveHomeAssistant = viewModel::saveHomeAssistantCredentials,
                 onOpenGoogleHomeApp = viewModel::openGoogleHomeApp,
+                onSaveGeminiApiKey = viewModel::saveGeminiApiKey,
+                onSetGeminiModel = viewModel::setGeminiModel,
+                onSetGeminiSpeakResponses = viewModel::setGeminiSpeakResponses,
+                onSetGeminiGoogleSearch = viewModel::setGeminiGoogleSearch,
                 onAddTask = viewModel::addTask,
                 onToggleTask = viewModel::toggleTask,
                 onDeleteTask = viewModel::deleteTask,
@@ -464,10 +494,17 @@ fun SmartHubLauncherScreen(
             exit = fadeOut(),
         ) {
             GeminiAssistantOverlay(
+                gemini = state.glance.gemini,
                 style = activeCornerStyle,
-                onSubmitCommand = viewModel::handleGeminiCommand,
-                onLaunchGeminiApp = viewModel::launchGeminiApp,
-                onLaunchVoiceAssist = viewModel::launchVoiceAssist,
+                onSubmitQuery = viewModel::handleGeminiCommand,
+                onToggleMic = triggerMicListening,
+                onToggleSpeakResponses = viewModel::setGeminiSpeakResponses,
+                onStopSpeaking = viewModel::stopGeminiSpeaking,
+                onResetChat = viewModel::resetGeminiChat,
+                onOpenSettingsForApiKey = {
+                    viewModel.closeGeminiOverlay()
+                    viewModel.openSettings()
+                },
                 onDismiss = viewModel::closeGeminiOverlay,
             )
         }

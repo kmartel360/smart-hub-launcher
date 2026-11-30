@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smarthub.launcher.data.model.CitySearchResult
+import com.smarthub.launcher.data.model.GeminiModelOption
 import com.smarthub.launcher.data.model.HubThemePreset
 import com.smarthub.launcher.data.model.SmartHomeProvider
 import com.smarthub.launcher.data.model.SurfaceStyle
@@ -87,6 +88,10 @@ fun SmartHubSettingsSheet(
     onSetSmartHomeProvider: (SmartHomeProvider) -> Unit,
     onSaveHomeAssistant: (String, String) -> Unit,
     onOpenGoogleHomeApp: () -> Unit,
+    onSaveGeminiApiKey: (String) -> Unit,
+    onSetGeminiModel: (GeminiModelOption) -> Unit,
+    onSetGeminiSpeakResponses: (Boolean) -> Unit,
+    onSetGeminiGoogleSearch: (Boolean) -> Unit,
     onAddTask: (String) -> Unit,
     onToggleTask: (String) -> Unit,
     onDeleteTask: (String) -> Unit,
@@ -102,6 +107,9 @@ fun SmartHubSettingsSheet(
     }
     var haTokenDraft by remember(glance.smartHome.config.haAccessToken) {
         mutableStateOf(glance.smartHome.config.haAccessToken)
+    }
+    var geminiKeyDraft by remember(glance.gemini.config.apiKey) {
+        mutableStateOf(glance.gemini.config.apiKey)
     }
 
     Box(
@@ -403,6 +411,73 @@ fun SmartHubSettingsSheet(
                                 }
                             }
                         }
+                    }
+
+                    SettingsSectionCard(title = "GEMINI AI ASSISTANT (VOICE, NEWS & HUB TOOLS)", style = style) {
+                        OutlinedTextField(
+                            value = geminiKeyDraft,
+                            onValueChange = { geminiKeyDraft = it },
+                            placeholder = { Text("Paste Gemini API Key (aistudio.google.com/apikey)", color = style.textMuted) },
+                            label = {
+                                Text(
+                                    text = if (glance.gemini.config.apiKey.isNotBlank()) "Gemini API Key (Saved)" else "Gemini API Key",
+                                    color = style.textMuted,
+                                )
+                            },
+                            singleLine = true,
+                            shape = style.controlShape,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = style.cardElevated,
+                                unfocusedContainerColor = style.cardBackground,
+                                focusedBorderColor = style.cardBorderActive,
+                                unfocusedBorderColor = style.cardBorder,
+                                focusedTextColor = style.textPrimary,
+                                unfocusedTextColor = style.textPrimary,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                GeminiModelOption.entries.forEach { opt ->
+                                    SelectableChip(
+                                        label = if (opt == GeminiModelOption.HYDROGEN) "4 Hydrogen" else "4 Argon",
+                                        selected = glance.gemini.config.model == opt,
+                                        style = style,
+                                        onClick = { onSetGeminiModel(opt) },
+                                    )
+                                }
+                            }
+                            Surface(
+                                onClick = { onSaveGeminiApiKey(geminiKeyDraft) },
+                                shape = style.controlShape,
+                                color = style.accent,
+                            ) {
+                                Text(
+                                    text = "Save Key",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.Black,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        ToggleRow(
+                            label = "Vocal Feedback (Read Answers Aloud)",
+                            checked = glance.gemini.config.speakResponses,
+                            style = style,
+                            onCheckedChange = onSetGeminiSpeakResponses,
+                        )
+                        ToggleRow(
+                            label = "Google Search Grounding (News & Facts)",
+                            checked = glance.gemini.config.enableGoogleSearch,
+                            style = style,
+                            onCheckedChange = onSetGeminiGoogleSearch,
+                        )
                     }
 
                     SettingsSectionCard(title = "SMART HOME PROVIDER (HOME ASSISTANT / GOOGLE HOME)", style = style) {

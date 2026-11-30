@@ -10,20 +10,26 @@ import com.smarthub.launcher.data.AppsRepository
 import com.smarthub.launcher.data.CalendarRepository
 import com.smarthub.launcher.data.DashboardPagesRepository
 import com.smarthub.launcher.data.DockPreferencesRepository
+import com.smarthub.launcher.data.GeminiAssistantRepository
+import com.smarthub.launcher.data.GeminiProtocol
 import com.smarthub.launcher.data.HubSettingsRepository
 import com.smarthub.launcher.data.LauncherLogic
 import com.smarthub.launcher.data.LyricsRepository
 import com.smarthub.launcher.data.MediaRepository
 import com.smarthub.launcher.data.SmartHomeRepository
+import com.smarthub.launcher.data.SmartHubToolExecutor
 import com.smarthub.launcher.data.SystemStatusMonitor
 import com.smarthub.launcher.data.TasksStore
 import com.smarthub.launcher.data.TimerAlarmRepository
+import com.smarthub.launcher.data.WeatherMapper
 import com.smarthub.launcher.data.WeatherRepository
 import com.smarthub.launcher.data.model.ActiveTimerItem
 import com.smarthub.launcher.data.model.CalendarEventItem
 import com.smarthub.launcher.data.model.CitySearchResult
 import com.smarthub.launcher.data.model.DashboardPage
 import com.smarthub.launcher.data.model.DefaultDashboardPages
+import com.smarthub.launcher.data.model.GeminiModelOption
+import com.smarthub.launcher.data.model.GeminiUiState
 import com.smarthub.launcher.data.model.HubSettings
 import com.smarthub.launcher.data.model.HubTaskItem
 import com.smarthub.launcher.data.model.HubThemePreset
@@ -31,12 +37,16 @@ import com.smarthub.launcher.data.model.HubWidgetType
 import com.smarthub.launcher.data.model.InstalledApp
 import com.smarthub.launcher.data.model.LyricsState
 import com.smarthub.launcher.data.model.MediaPlaybackState
+import com.smarthub.launcher.data.model.MediaSourceApp
 import com.smarthub.launcher.data.model.SmartHomeDevice
 import com.smarthub.launcher.data.model.SmartHomeProvider
 import com.smarthub.launcher.data.model.SmartHomeState
 import com.smarthub.launcher.data.model.SurfaceStyle
 import com.smarthub.launcher.data.model.SystemStatus
 import com.smarthub.launcher.data.model.WeatherSnapshot
+import com.smarthub.launcher.voice.SmartHubVoiceEngine
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -61,6 +71,7 @@ data class GlanceDataState(
     val media: MediaPlaybackState = MediaPlaybackState(),
     val lyrics: LyricsState = LyricsState.Idle,
     val smartHome: SmartHomeState = SmartHomeState(),
+    val gemini: GeminiUiState = GeminiUiState(),
 )
 
 data class LauncherUiState(
@@ -124,6 +135,8 @@ class LauncherViewModel(
     private val lyricsRepository: LyricsRepository,
     private val smartHomeRepository: SmartHomeRepository,
     private val dashboardPagesRepository: DashboardPagesRepository,
+    private val geminiAssistantRepository: GeminiAssistantRepository,
+    private val voiceEngine: SmartHubVoiceEngine,
 ) : ViewModel() {
 
     private val localState = MutableStateFlow(LocalInteractionState())
@@ -160,7 +173,10 @@ class LauncherViewModel(
             mediaRepository.state,
             lyricsRepository.lyricsState,
             smartHomeRepository.state,
-        ) { mediaState, lyricsState, smartHomeState -> Triple(mediaState, lyricsState, smartHomeState) },
+            geminiAssistantRepository.state,
+        ) { mediaState, lyricsState, smartHomeState, geminiState ->
+            Quad(mediaState, lyricsState, smartHomeState, geminiState)
+        },
     ) { base, hasCalPerm, tasks, timing, mediaExtras ->
         base.copy(
             hasCalendarPermission = hasCalPerm,
@@ -172,6 +188,7 @@ class LauncherViewModel(
             media = mediaExtras.first,
             lyrics = mediaExtras.second,
             smartHome = mediaExtras.third,
+            gemini = mediaExtras.fourth,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -371,7 +388,66 @@ class LauncherViewModel(
     }
 
     fun closeGeminiOverlay() {
+        voiceEngine.stopListening()
         localState.update { it.copy(isGeminiOverlayOpen = false) }
+    }
+
+    fun saveGeminiApiKey(apiKey: String) {
+        viewModelScope.launch {
+            geminiAssistantRepository.saveApiKey(apiKey)
+            showFeedback(if (apiKey.isBlank()) "Cleared Gemini API key" else "Saved Gemini API key")
+        }
+    }
+
+    fun setGeminiModel(model: GeminiModelOption) {
+        viewModelScope.launch { geminiAssistantRepository.setModel(model) }
+    }
+
+    fun setGeminiSpeakResponses(enabled: Boolean) {
+        viewModelScope.launch {
+            geminiAssistantRepository.setSpeakResponses(enabled)
+            if (!enabled) voiceEngine.stopSpeaking()
+        }
+    }
+
+    fun setGeminiGoogleSearch(enabled: Boolean) {
+        viewModelScope.launch { geminiAssistantRepository.setGoogleSearchEnabled(enabled) }
+    }
+
+    fun stopGeminiSpeaking() {
+        voiceEngine.stopSpeaking()
+    }
+
+    fun resetGeminiChat() {
+        voiceEngine.stopSpeaking()
+        geminiAssistantRepository.resetConversation()
+    }
+
+    fun toggleVoiceListening() {
+        if (geminiAssistantRepository.state.value.isListening) {
+            voiceEngine.stopListening()
+            geminiAssistantRepository.updateVoiceStatus(isListening = false)
+            return
+        }
+        openGeminiOverlay()
+        voiceEngine.startListening(
+            onPartial = { partial ->
+                geminiAssistantRepository.updateVoiceStatus(isListening = true, partial = partial)
+            },
+            onFinal = { finalText ->
+                geminiAssistantRepository.updateVoiceStatus(isListening = false, partial = "")
+                handleGeminiCommand(finalText)
+            },
+            onStateChanged = { listening ->
+                geminiAssistantRepository.updateVoiceStatus(
+                    isListening = listening,
+                    partial = if (listening) geminiAssistantRepository.state.value.partialTranscript else "",
+                )
+            },
+            onError = { msg ->
+                showFeedback(msg)
+            },
+        )
     }
 
     fun launchGeminiApp() {
@@ -382,37 +458,182 @@ class LauncherViewModel(
     }
 
     fun launchVoiceAssist() {
-        closeGeminiOverlay()
-        if (!appsRepository.launchVoiceAssist()) {
-            showFeedback("No voice assistant configured")
+        toggleVoiceListening()
+    }
+
+    private val hubToolExecutor = object : SmartHubToolExecutor {
+        override suspend fun executeTool(name: String, args: JSONObject): Pair<String, String> {
+            return when (name) {
+                "play_music" -> {
+                    val query = args.optString("query").trim()
+                    val service = args.optString("service", "any").lowercase()
+                    val pkg = when {
+                        service.contains("spotify") -> MediaSourceApp.SPOTIFY.packageName
+                        service.contains("youtube") -> MediaSourceApp.YOUTUBE_MUSIC.packageName
+                        else -> null
+                    }
+                    val ok = mediaRepository.playFromSearch(query, pkg)
+                    val label = when (pkg) {
+                        MediaSourceApp.SPOTIFY.packageName -> "Spotify"
+                        MediaSourceApp.YOUTUBE_MUSIC.packageName -> "YouTube Music"
+                        else -> "Music"
+                    }
+                    JSONObject().put("ok", ok).put("query", query).put("service", label).toString() to
+                        "Playing \"$query\" on $label"
+                }
+
+                "control_media" -> {
+                    val action = args.optString("action").lowercase()
+                    when (action) {
+                        "play", "pause", "toggle" -> mediaRepository.togglePlayPause()
+                        "next" -> mediaRepository.skipNext()
+                        "previous" -> mediaRepository.skipPrevious()
+                        "volume_up" -> mediaRepository.setMediaVolumePercent(
+                            (mediaRepository.state.value.mediaVolumePercent + 12).coerceAtMost(100),
+                        )
+                        "volume_down" -> mediaRepository.setMediaVolumePercent(
+                            (mediaRepository.state.value.mediaVolumePercent - 12).coerceAtLeast(0),
+                        )
+                        "set_volume" -> {
+                            val vol = args.optInt("volume_percent", 50)
+                            mediaRepository.setMediaVolumePercent(vol)
+                        }
+                    }
+                    JSONObject().put("ok", true).put("action", action).toString() to "Media: $action"
+                }
+
+                "set_timer" -> {
+                    val mins = args.optInt("minutes", 5).coerceIn(1, 180)
+                    val label = args.optString("label").ifBlank { "${mins}m Timer" }
+                    timerAlarmRepository.startQuickTimer(label, mins)
+                    JSONObject().put("ok", true).put("minutes", mins).put("label", label).toString() to
+                        "Timer: ${mins}m ($label)"
+                }
+
+                "control_smart_home" -> {
+                    val targetName = args.optString("device_name").trim()
+                    val action = args.optString("action", "toggle").lowercase()
+                    val devices = smartHomeRepository.state.value.devices
+                    val match = devices.firstOrNull { it.name.contains(targetName, ignoreCase = true) }
+                    if (match == null) {
+                        JSONObject().put("ok", false).put("error", "Device '$targetName' not found").toString() to ""
+                    } else {
+                        when (action) {
+                            "set_brightness" -> smartHomeRepository.setLightBrightness(
+                                match,
+                                args.optInt("brightness_percent", 70),
+                            )
+                            "warmer" -> smartHomeRepository.adjustClimateTemp(match, +2)
+                            "cooler" -> smartHomeRepository.adjustClimateTemp(match, -2)
+                            "on" -> if (!match.isOn) smartHomeRepository.toggleDevice(match)
+                            "off" -> if (match.isOn) smartHomeRepository.toggleDevice(match)
+                            else -> smartHomeRepository.toggleDevice(match)
+                        }
+                        JSONObject().put("ok", true).put("device", match.name).put("action", action).toString() to
+                            "${match.name}: $action"
+                    }
+                }
+
+                "add_task" -> {
+                    val title = args.optString("title").trim()
+                    if (title.isNotEmpty()) tasksStore.addTask(title)
+                    JSONObject().put("ok", title.isNotEmpty()).put("title", title).toString() to
+                        "Added task: $title"
+                }
+
+                "get_hub_snapshot" -> {
+                    val snap = uiState.value.glance
+                    val obj = JSONObject()
+                    snap.weather?.let { w ->
+                        obj.put(
+                            "weather",
+                            JSONObject()
+                                .put("location", w.locationName)
+                                .put("temp", WeatherMapper.formatTemperature(w.tempF, snap.settings.useFahrenheit))
+                                .put("description", w.description),
+                        )
+                    }
+                    val calArr = JSONArray()
+                    snap.calendarEvents.take(5).forEach { ev ->
+                        calArr.put(JSONObject().put("title", ev.title).put("all_day", ev.isAllDay))
+                    }
+                    obj.put("upcoming_calendar_events", calArr)
+                    val taskArr = JSONArray()
+                    snap.tasks.take(6).forEach { t ->
+                        taskArr.put(JSONObject().put("title", t.title).put("done", t.isDone))
+                    }
+                    obj.put("tasks", taskArr)
+                    snap.media.activeSession?.let { m ->
+                        obj.put(
+                            "now_playing",
+                            JSONObject()
+                                .put("title", m.title)
+                                .put("artist", m.artist)
+                                .put("source", m.sourceLabel)
+                                .put("is_playing", m.isPlaying),
+                        )
+                    }
+                    val devArr = JSONArray()
+                    snap.smartHome.devices.take(10).forEach { d ->
+                        devArr.put(JSONObject().put("name", d.name).put("state", d.stateLabel))
+                    }
+                    obj.put("smart_home_devices", devArr)
+                    obj.toString() to "Read Hub Status"
+                }
+
+                "open_app" -> {
+                    val appName = args.optString("app_name").trim()
+                    val match = uiState.value.allApps.firstOrNull {
+                        it.label.contains(appName, ignoreCase = true)
+                    }
+                    val ok = if (match != null) appsRepository.launchApp(match) else false
+                    JSONObject().put("ok", ok).put("app", match?.label ?: appName).toString() to
+                        if (ok) "Opened ${match?.label}" else ""
+                }
+
+                "enter_ambient_mode" -> {
+                    openAmbientMode()
+                    JSONObject().put("ok", true).toString() to "Ambient Mode"
+                }
+
+                else -> JSONObject().put("ok", false).put("error", "Unknown tool: $name").toString() to ""
+            }
         }
     }
 
     fun handleGeminiCommand(rawCommand: String) {
         val cmd = rawCommand.trim()
         if (cmd.isEmpty()) return
-        val lower = cmd.lowercase()
-        closeGeminiOverlay()
 
-        // 1. Timer command ("set 10m timer", "timer 5 minutes")
+        val hasApiKey = geminiAssistantRepository.state.value.config.apiKey.isNotBlank()
+        if (hasApiKey) {
+            viewModelScope.launch {
+                val replyText = geminiAssistantRepository.askGemini(cmd, hubToolExecutor)
+                if (!replyText.isNullOrBlank() && geminiAssistantRepository.state.value.config.speakResponses) {
+                    voiceEngine.speak(GeminiProtocol.stripMarkdownForSpeech(replyText))
+                }
+            }
+            return
+        }
+
+        // Offline / No-API-key fallback for instant local commands
+        val lower = cmd.lowercase()
         val timerMatch = Regex("""(\d{1,3})\s*(?:m|min|minute|minutes)""").find(lower)
         if (lower.contains("timer") && timerMatch != null) {
             val mins = timerMatch.groupValues[1].toIntOrNull() ?: 5
             startQuickTimer("${mins}m Timer", mins)
+            voiceEngine.speak("Started a $mins minute timer.")
             return
         }
-
-        // 2. Ambient mode command
         if (lower.contains("ambient") || lower.contains("clock mode") || lower.contains("standby")) {
+            closeGeminiOverlay()
             openAmbientMode()
             return
         }
-
-        // 3. Play music on Spotify / YouTube Music
         if (lower.startsWith("play ")) {
             val targetPkg = when {
-                lower.contains("spotify") -> com.smarthub.launcher.data.model.MediaSourceApp.SPOTIFY.packageName
-                lower.contains("youtube") -> com.smarthub.launcher.data.model.MediaSourceApp.YOUTUBE_MUSIC.packageName
+                lower.contains("spotify") -> MediaSourceApp.SPOTIFY.packageName
+                lower.contains("youtube") -> MediaSourceApp.YOUTUBE_MUSIC.packageName
                 else -> null
             }
             val cleanedQuery = cmd
@@ -425,8 +646,6 @@ class LauncherViewModel(
                 return
             }
         }
-
-        // 4. Smart Home device control ("turn on living room lights", "toggle desk lamp")
         if (lower.startsWith("turn on ") || lower.startsWith("turn off ") || lower.startsWith("toggle ")) {
             val targetName = lower
                 .removePrefix("turn on ")
@@ -442,8 +661,6 @@ class LauncherViewModel(
                 return
             }
         }
-
-        // 5. Open installed app by name ("open Chrome", "open YouTube")
         if (lower.startsWith("open ")) {
             val appQuery = lower.removePrefix("open ").trim()
             val match = uiState.value.allApps.firstOrNull {
@@ -455,8 +672,10 @@ class LauncherViewModel(
             }
         }
 
-        // 5. Fallback -> hand off to Google Gemini app
-        launchGeminiApp()
+        // Prompt user to add API key for full Gemini answers/news
+        viewModelScope.launch {
+            geminiAssistantRepository.askGemini(cmd, hubToolExecutor)
+        }
     }
 
     fun updateSearchQuery(query: String) {
@@ -820,6 +1039,8 @@ class LauncherViewModel(
         private val lyricsRepository: LyricsRepository,
         private val smartHomeRepository: SmartHomeRepository,
         private val dashboardPagesRepository: DashboardPagesRepository,
+        private val geminiAssistantRepository: GeminiAssistantRepository,
+        private val voiceEngine: SmartHubVoiceEngine,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -837,6 +1058,8 @@ class LauncherViewModel(
                 lyricsRepository = lyricsRepository,
                 smartHomeRepository = smartHomeRepository,
                 dashboardPagesRepository = dashboardPagesRepository,
+                geminiAssistantRepository = geminiAssistantRepository,
+                voiceEngine = voiceEngine,
             ) as T
         }
     }

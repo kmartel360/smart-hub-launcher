@@ -558,7 +558,7 @@ fun AmbientDisplayScreen(
                 coroutineScope.launch { pagerState.animateScrollToPage(target) }
             },
             onOpenGeminiOverlay = onOpenGeminiOverlay,
-            onLaunchVoiceAssist = onLaunchVoiceAssist,
+            onStartVoiceMic = onLaunchVoiceAssist,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }

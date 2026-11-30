@@ -30,6 +30,8 @@ class MainActivity : ComponentActivity() {
             lyricsRepository = app.lyricsRepository,
             smartHomeRepository = app.smartHomeRepository,
             dashboardPagesRepository = app.dashboardPagesRepository,
+            geminiAssistantRepository = app.geminiAssistantRepository,
+            voiceEngine = app.voiceEngine,
         )
     }
 

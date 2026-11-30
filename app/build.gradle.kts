@@ -19,8 +19,8 @@ android {
         applicationId = "com.smarthub.launcher"
         minSdk = 35
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.5.0-smarthome-pages"
+        versionCode = 7
+        versionName = "0.6.0-gemini"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

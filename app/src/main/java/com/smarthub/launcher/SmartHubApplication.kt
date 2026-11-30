@@ -6,6 +6,7 @@ import com.smarthub.launcher.data.AppsRepository
 import com.smarthub.launcher.data.CalendarRepository
 import com.smarthub.launcher.data.DashboardPagesRepository
 import com.smarthub.launcher.data.DockPreferencesRepository
+import com.smarthub.launcher.data.GeminiAssistantRepository
 import com.smarthub.launcher.data.HubSettingsRepository
 import com.smarthub.launcher.data.LocalTasksRepository
 import com.smarthub.launcher.data.LyricsRepository
@@ -15,6 +16,7 @@ import com.smarthub.launcher.data.SystemStatusMonitor
 import com.smarthub.launcher.data.TasksStore
 import com.smarthub.launcher.data.TimerAlarmRepository
 import com.smarthub.launcher.data.WeatherRepository
+import com.smarthub.launcher.voice.SmartHubVoiceEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -65,6 +67,12 @@ class SmartHubApplication : Application() {
     lateinit var dashboardPagesRepository: DashboardPagesRepository
         private set
 
+    lateinit var geminiAssistantRepository: GeminiAssistantRepository
+        private set
+
+    lateinit var voiceEngine: SmartHubVoiceEngine
+        private set
+
     override fun onCreate() {
         super.onCreate()
         appsRepository = AppsRepository(applicationContext, applicationScope)
@@ -80,8 +88,13 @@ class SmartHubApplication : Application() {
         lyricsRepository = LyricsRepository()
         smartHomeRepository = SmartHomeRepository(applicationContext)
         dashboardPagesRepository = DashboardPagesRepository(applicationContext)
+        geminiAssistantRepository = GeminiAssistantRepository(applicationContext)
+        voiceEngine = SmartHubVoiceEngine(applicationContext).apply {
+            setSpeakingListener { speaking -> geminiAssistantRepository.updateSpeakingStatus(speaking) }
+        }
 
         applicationScope.launch { smartHomeRepository.initializeAndRefresh() }
+        applicationScope.launch { geminiAssistantRepository.initialize() }
         startBackgroundRefreshLoops()
     }
 
