@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Smart Hub Launcher</string>
+    <string name="dream_name">Smart Hub Ambient Display</string>
+    <string name="media_listener_name">Smart Hub Media Controls</string>
+</resources>

@@ -1,0 +1,792 @@
+package com.smarthub.launcher.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.NightlightRound
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.smarthub.launcher.data.model.CitySearchResult
+import com.smarthub.launcher.data.model.HubThemePreset
+import com.smarthub.launcher.data.model.SmartHomeProvider
+import com.smarthub.launcher.data.model.SurfaceStyle
+import com.smarthub.launcher.ui.GlanceDataState
+import com.smarthub.launcher.ui.theme.HubVisualStyle
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SmartHubSettingsSheet(
+    glance: GlanceDataState,
+    style: HubVisualStyle,
+    cityQuery: String,
+    cityResults: List<CitySearchResult>,
+    isSearchingCities: Boolean,
+    onSetTheme: (HubThemePreset) -> Unit,
+    onSetSurfaceStyle: (SurfaceStyle) -> Unit,
+    onSetShowWeather: (Boolean) -> Unit,
+    onSetShowCalendar: (Boolean) -> Unit,
+    onSetShowTasks: (Boolean) -> Unit,
+    onSetShowMedia: (Boolean) -> Unit,
+    onSetShowTimerPill: (Boolean) -> Unit,
+    onClockOnlyPreset: () -> Unit,
+    onSetUseFahrenheit: (Boolean) -> Unit,
+    onSetTimeFormat: (Boolean?) -> Unit,
+    onSetAutoNightDim: (Boolean) -> Unit,
+    onSetIdleTimeout: (Int) -> Unit,
+    onCityQueryChange: (String) -> Unit,
+    onSelectCity: (CitySearchResult) -> Unit,
+    onRequestLocationPermission: () -> Unit,
+    onRequestCalendarPermission: () -> Unit,
+    onOpenNotificationAccessSettings: () -> Unit,
+    onOpenDreamSettings: () -> Unit,
+    onSetSmartHomeProvider: (SmartHomeProvider) -> Unit,
+    onSaveHomeAssistant: (String, String) -> Unit,
+    onOpenGoogleHomeApp: () -> Unit,
+    onAddTask: (String) -> Unit,
+    onToggleTask: (String) -> Unit,
+    onDeleteTask: (String) -> Unit,
+    onStartQuickTimer: (String, Int) -> Unit,
+    onPreviewAmbient: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val settings = glance.settings
+    var newTaskText by remember { mutableStateOf("") }
+    var haUrlDraft by remember(glance.smartHome.config.haBaseUrl) {
+        mutableStateOf(glance.smartHome.config.haBaseUrl)
+    }
+    var haTokenDraft by remember(glance.smartHome.config.haAccessToken) {
+        mutableStateOf(glance.smartHome.config.haAccessToken)
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.92f))
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 32.dp, vertical = 20.dp),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Text(
+                        text = "Smart Hub Settings",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = style.textPrimary,
+                    )
+                    Surface(
+                        onClick = onPreviewAmbient,
+                        shape = style.pillShape,
+                        color = style.accent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, style.cardBorderActive),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NightlightRound,
+                                contentDescription = null,
+                                tint = style.accent,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "Preview Ambient",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = style.accent,
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    onClick = onClose,
+                    shape = style.controlShape,
+                    color = style.cardElevated,
+                    border = BorderStroke(1.dp, style.cardBorder),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close Settings",
+                        tint = style.textPrimary,
+                        modifier = Modifier
+                            .padding(10.dp)
+                            .size(20.dp),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Two-column scrollable content on tablet
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                // LEFT COLUMN: Appearance, Widgets & Ambient Triggers
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    SettingsSectionCard(title = "THEME & SURFACE LOOK", style = style) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            HubThemePreset.entries.forEach { preset ->
+                                SelectableChip(
+                                    label = preset.displayName,
+                                    selected = settings.theme == preset,
+                                    style = style,
+                                    onClick = { onSetTheme(preset) },
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+                        HorizontalDivider(color = style.cardBorder)
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Corner & Card Style",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = style.textPrimary,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SurfaceStyle.entries.forEach { surfaceStyle ->
+                                    SelectableChip(
+                                        label = surfaceStyle.displayName,
+                                        selected = settings.surfaceStyle == surfaceStyle,
+                                        style = style,
+                                        onClick = { onSetSurfaceStyle(surfaceStyle) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsSectionCard(title = "AMBIENT MODE WIDGETS", style = style) {
+                        ToggleRow("Weather Card", settings.showWeatherWidget, style, onSetShowWeather)
+                        ToggleRow("Google Calendar (Up Next)", settings.showCalendarWidget, style, onSetShowCalendar)
+                        ToggleRow("Tasks & Reminders", settings.showTasksWidget, style, onSetShowTasks)
+                        ToggleRow("Now Playing (Auto-appear)", settings.showMediaWidget, style, onSetShowMedia)
+                        ToggleRow("Next Alarm & Active Timer Pills", settings.showTimerAlarmPill, style, onSetShowTimerPill)
+
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Surface(
+                            onClick = onClockOnlyPreset,
+                            shape = style.controlShape,
+                            color = style.chipBackground,
+                            border = BorderStroke(1.dp, style.cardBorder),
+                        ) {
+                            Text(
+                                text = "Switch to Pure Clock-Only (Centered)",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = style.textPrimary,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
+
+                    SettingsSectionCard(title = "CLOCK, SENSORS & SCREEN SAVER", style = style) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Clock Format", style = MaterialTheme.typography.bodyLarge, color = style.textPrimary)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                SelectableChip("Auto", settings.use24HourOverride == null, style) { onSetTimeFormat(null) }
+                                SelectableChip("12h", settings.use24HourOverride == false, style) { onSetTimeFormat(false) }
+                                SelectableChip("24h", settings.use24HourOverride == true, style) { onSetTimeFormat(true) }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        ToggleRow(
+                            label = "Auto Night-Dim (Light Sensor)",
+                            checked = settings.autoNightDimEnabled,
+                            style = style,
+                            onCheckedChange = onSetAutoNightDim,
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("In-App Idle Ambient", style = MaterialTheme.typography.bodyLarge, color = style.textPrimary)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(0 to "Off", 60 to "1m", 120 to "2m", 300 to "5m").forEach { (sec, label) ->
+                                    SelectableChip(label, settings.ambientIdleTimeoutSeconds == sec, style) {
+                                        onSetIdleTimeout(sec)
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Surface(
+                            onClick = onOpenDreamSettings,
+                            shape = style.controlShape,
+                            color = style.accent.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, style.cardBorderActive),
+                        ) {
+                            Text(
+                                text = "Configure Android System Screen Saver (DreamService)",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = style.accent,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
+                }
+
+                // RIGHT COLUMN: Live Weather, Google Calendar, Quick Tasks & Timers
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    SettingsSectionCard(title = "LIVE WEATHER (OPEN-METEO)", style = style) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = settings.cityName.ifBlank { "Location not set" },
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = style.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                SelectableChip("°F", settings.useFahrenheit, style) { onSetUseFahrenheit(true) }
+                                SelectableChip("°C", !settings.useFahrenheit, style) { onSetUseFahrenheit(false) }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Surface(
+                            onClick = onRequestLocationPermission,
+                            shape = style.controlShape,
+                            color = style.chipBackground,
+                            border = BorderStroke(1.dp, style.cardBorder),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Icons.Rounded.MyLocation, null, tint = style.accent, modifier = Modifier.size(16.dp))
+                                Text("Use Tablet Coarse Location", style = MaterialTheme.typography.labelLarge, color = style.textPrimary)
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        OutlinedTextField(
+                            value = cityQuery,
+                            onValueChange = onCityQueryChange,
+                            placeholder = { Text("Search city (e.g., Austin, London)...", color = style.textMuted) },
+                            leadingIcon = { Icon(Icons.Rounded.Search, null, tint = style.accent) },
+                            singleLine = true,
+                            shape = style.controlShape,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = style.cardElevated,
+                                unfocusedContainerColor = style.cardBackground,
+                                focusedBorderColor = style.cardBorderActive,
+                                unfocusedBorderColor = style.cardBorder,
+                                focusedTextColor = style.textPrimary,
+                                unfocusedTextColor = style.textPrimary,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        if (isSearchingCities) {
+                            Text(
+                                text = "Searching cities...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = style.textMuted,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        } else if (cityResults.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier.padding(top = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                cityResults.forEach { city ->
+                                    Surface(
+                                        onClick = { onSelectCity(city) },
+                                        shape = style.controlShape,
+                                        color = style.cardElevated,
+                                        border = BorderStroke(1.dp, style.cardBorder),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = city.displayLabel,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = style.textPrimary,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsSectionCard(title = "SMART HOME PROVIDER (HOME ASSISTANT / GOOGLE HOME)", style = style) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SmartHomeProvider.entries.forEach { provider ->
+                                SelectableChip(
+                                    label = provider.displayName,
+                                    selected = glance.smartHome.config.provider == provider,
+                                    style = style,
+                                    onClick = { onSetSmartHomeProvider(provider) },
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        when (glance.smartHome.config.provider) {
+                            SmartHomeProvider.HOME_ASSISTANT -> {
+                                OutlinedTextField(
+                                    value = haUrlDraft,
+                                    onValueChange = { haUrlDraft = it },
+                                    placeholder = { Text("http://homeassistant.local:8123", color = style.textMuted) },
+                                    label = { Text("Home Assistant URL", color = style.textMuted) },
+                                    singleLine = true,
+                                    shape = style.controlShape,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = style.cardElevated,
+                                        unfocusedContainerColor = style.cardBackground,
+                                        focusedBorderColor = style.cardBorderActive,
+                                        unfocusedBorderColor = style.cardBorder,
+                                        focusedTextColor = style.textPrimary,
+                                        unfocusedTextColor = style.textPrimary,
+                                    ),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    value = haTokenDraft,
+                                    onValueChange = { haTokenDraft = it },
+                                    placeholder = { Text("Paste Long-Lived Access Token...", color = style.textMuted) },
+                                    label = { Text("Long-Lived Access Token", color = style.textMuted) },
+                                    singleLine = true,
+                                    shape = style.controlShape,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = style.cardElevated,
+                                        unfocusedContainerColor = style.cardBackground,
+                                        focusedBorderColor = style.cardBorderActive,
+                                        unfocusedBorderColor = style.cardBorder,
+                                        focusedTextColor = style.textPrimary,
+                                        unfocusedTextColor = style.textPrimary,
+                                    ),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = glance.smartHome.statusMessage.orEmpty(),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = style.textSecondary,
+                                        maxLines = 2,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Surface(
+                                        onClick = { onSaveHomeAssistant(haUrlDraft, haTokenDraft) },
+                                        shape = style.controlShape,
+                                        color = style.accent,
+                                    ) {
+                                        Text(
+                                            text = "Connect",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = Color.Black,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                        )
+                                    }
+                                }
+                            }
+
+                            SmartHomeProvider.GOOGLE_HOME -> {
+                                Text(
+                                    text = "Google Home APIs Android SDK requires a private download from Google Home Developer Console + Google Cloud OAuth SHA-1. You can launch the Google Home app directly or switch to Home Assistant for instant LAN API tiles.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = style.textSecondary,
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Surface(
+                                    onClick = onOpenGoogleHomeApp,
+                                    shape = style.controlShape,
+                                    color = style.accent.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, style.cardBorderActive),
+                                ) {
+                                    Text(
+                                        text = "Open Google Home App",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = style.accent,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                    )
+                                }
+                            }
+
+                            SmartHomeProvider.DEMO -> {
+                                Text(
+                                    text = "Interactive demo smart home devices are active on the Smart Home page. Switch to Home Assistant above anytime for real local devices.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = style.textSecondary,
+                                )
+                            }
+                        }
+                    }
+
+                    SettingsSectionCard(title = "MEDIA (SPOTIFY & YOUTUBE MUSIC)", style = style) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (glance.media.hasNotificationAccess) {
+                                        "Connected (${glance.media.sessions.size} active session${if (glance.media.sessions.size == 1) "" else "s"})"
+                                    } else {
+                                        "Notification Access needed for Now Playing"
+                                    },
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = style.textPrimary,
+                                )
+                                Text(
+                                    text = "Controls Spotify, YouTube Music & Cast with zero API keys.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = style.textMuted,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Surface(
+                                onClick = onOpenNotificationAccessSettings,
+                                shape = style.controlShape,
+                                color = style.accent.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, style.cardBorderActive),
+                            ) {
+                                Text(
+                                    text = if (glance.media.hasNotificationAccess) "Manage" else "Enable",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = style.accent,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    SettingsSectionCard(title = "GOOGLE CALENDAR SYNC", style = style) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (glance.hasCalendarPermission) {
+                                        "Connected (${glance.calendarEvents.size} upcoming events)"
+                                    } else {
+                                        "Reads synced Google Calendars from Android"
+                                    },
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = style.textPrimary,
+                                )
+                                Text(
+                                    text = "No extra Google login required — uses your tablet's synced account.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = style.textMuted,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            if (!glance.hasCalendarPermission) {
+                                Surface(
+                                    onClick = onRequestCalendarPermission,
+                                    shape = style.controlShape,
+                                    color = style.accent.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, style.cardBorderActive),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.CalendarMonth, null, tint = style.accent, modifier = Modifier.size(16.dp))
+                                        Text("Allow", style = MaterialTheme.typography.labelLarge, color = style.accent)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsSectionCard(title = "QUICK TASKS & TIMERS", style = style) {
+                        // Quick timer presets
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Rounded.Timer, null, tint = style.accentWarm, modifier = Modifier.size(18.dp))
+                            listOf(5, 10, 15, 30).forEach { mins ->
+                                SelectableChip(
+                                    label = "+${mins}m",
+                                    selected = false,
+                                    style = style,
+                                    onClick = { onStartQuickTimer("${mins}m Timer", mins) },
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+                        HorizontalDivider(color = style.cardBorder)
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Add Task field
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = newTaskText,
+                                onValueChange = { newTaskText = it },
+                                placeholder = { Text("Add reminder...", color = style.textMuted) },
+                                singleLine = true,
+                                shape = style.controlShape,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = style.cardElevated,
+                                    unfocusedContainerColor = style.cardBackground,
+                                    focusedBorderColor = style.cardBorderActive,
+                                    unfocusedBorderColor = style.cardBorder,
+                                    focusedTextColor = style.textPrimary,
+                                    unfocusedTextColor = style.textPrimary,
+                                ),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Surface(
+                                onClick = {
+                                    if (newTaskText.isNotBlank()) {
+                                        onAddTask(newTaskText)
+                                        newTaskText = ""
+                                    }
+                                },
+                                shape = style.controlShape,
+                                color = style.accent,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "Add task",
+                                    tint = Color.Black,
+                                    modifier = Modifier
+                                        .padding(14.dp)
+                                        .size(20.dp),
+                                )
+                            }
+                        }
+
+                        if (glance.tasks.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                glance.tasks.take(6).forEach { task ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onToggleTask(task.id) }
+                                            .padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = if (task.isDone) style.accent else style.textMuted,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Text(
+                                                text = task.title,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = if (task.isDone) style.textMuted else style.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onDeleteTask(task.id) },
+                                            modifier = Modifier.size(28.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Delete,
+                                                contentDescription = "Delete task",
+                                                tint = style.textMuted,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSectionCard(
+    title: String,
+    style: HubVisualStyle,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        shape = style.cardShape,
+        color = style.cardBackground,
+        border = BorderStroke(1.dp, style.cardBorder),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(20.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                color = style.textMuted,
+                letterSpacing = 1.sp,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SelectableChip(
+    label: String,
+    selected: Boolean,
+    style: HubVisualStyle,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = style.controlShape,
+        color = if (selected) style.accent else style.chipBackground,
+        border = BorderStroke(1.dp, if (selected) style.accent else style.cardBorder),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) Color.Black else style.textPrimary,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun ToggleRow(
+    label: String,
+    checked: Boolean,
+    style: HubVisualStyle,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = style.textPrimary,
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+        )
+    }
+}

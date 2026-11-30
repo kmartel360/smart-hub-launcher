@@ -1,0 +1,111 @@
+package com.smarthub.launcher
+
+import android.app.Application
+import com.smarthub.launcher.data.AmbientLightMonitor
+import com.smarthub.launcher.data.AppsRepository
+import com.smarthub.launcher.data.CalendarRepository
+import com.smarthub.launcher.data.DashboardPagesRepository
+import com.smarthub.launcher.data.DockPreferencesRepository
+import com.smarthub.launcher.data.HubSettingsRepository
+import com.smarthub.launcher.data.LocalTasksRepository
+import com.smarthub.launcher.data.LyricsRepository
+import com.smarthub.launcher.data.MediaRepository
+import com.smarthub.launcher.data.SmartHomeRepository
+import com.smarthub.launcher.data.SystemStatusMonitor
+import com.smarthub.launcher.data.TasksStore
+import com.smarthub.launcher.data.TimerAlarmRepository
+import com.smarthub.launcher.data.WeatherRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+class SmartHubApplication : Application() {
+    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    lateinit var appsRepository: AppsRepository
+        private set
+
+    lateinit var dockPreferencesRepository: DockPreferencesRepository
+        private set
+
+    lateinit var hubSettingsRepository: HubSettingsRepository
+        private set
+
+    lateinit var systemStatusMonitor: SystemStatusMonitor
+        private set
+
+    lateinit var weatherRepository: WeatherRepository
+        private set
+
+    lateinit var calendarRepository: CalendarRepository
+        private set
+
+    lateinit var tasksStore: TasksStore
+        private set
+
+    lateinit var timerAlarmRepository: TimerAlarmRepository
+        private set
+
+    lateinit var ambientLightMonitor: AmbientLightMonitor
+        private set
+
+    lateinit var mediaRepository: MediaRepository
+        private set
+
+    lateinit var lyricsRepository: LyricsRepository
+        private set
+
+    lateinit var smartHomeRepository: SmartHomeRepository
+        private set
+
+    lateinit var dashboardPagesRepository: DashboardPagesRepository
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        appsRepository = AppsRepository(applicationContext, applicationScope)
+        dockPreferencesRepository = DockPreferencesRepository(applicationContext)
+        hubSettingsRepository = HubSettingsRepository(applicationContext)
+        systemStatusMonitor = SystemStatusMonitor(applicationContext, applicationScope)
+        weatherRepository = WeatherRepository(applicationContext)
+        calendarRepository = CalendarRepository(applicationContext)
+        tasksStore = LocalTasksRepository(applicationContext)
+        timerAlarmRepository = TimerAlarmRepository(applicationContext, applicationScope)
+        ambientLightMonitor = AmbientLightMonitor(applicationContext)
+        mediaRepository = MediaRepository(applicationContext)
+        lyricsRepository = LyricsRepository()
+        smartHomeRepository = SmartHomeRepository(applicationContext)
+        dashboardPagesRepository = DashboardPagesRepository(applicationContext)
+
+        applicationScope.launch { smartHomeRepository.initializeAndRefresh() }
+        startBackgroundRefreshLoops()
+    }
+
+    private fun startBackgroundRefreshLoops() {
+        // Periodic weather refresh (every 20 minutes)
+        applicationScope.launch {
+            while (isActive) {
+                val settings = hubSettingsRepository.settings.first()
+                weatherRepository.refreshWeather(
+                    latitude = settings.latitude,
+                    longitude = settings.longitude,
+                    locationLabel = settings.cityName,
+                )
+                delay(20L * 60L * 1000L)
+            }
+        }
+
+        // Periodic Google Calendar & system alarm refresh (every 5 minutes)
+        applicationScope.launch {
+            while (isActive) {
+                calendarRepository.refreshUpcomingEvents()
+                timerAlarmRepository.refreshNextAlarm()
+                delay(5L * 60L * 1000L)
+            }
+        }
+    }
+}

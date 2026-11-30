@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Tablet / Smart Display frame -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M30,36 C30,32.69 32.69,30 36,30 L72,30 C75.31,30 78,32.69 78,36 L78,64 C78,67.31 75.31,70 72,70 L36,70 C32.69,70 30,67.31 30,64 Z" />
+    <!-- Inner screen -->
+    <path
+        android:fillColor="#0B1220"
+        android:pathData="M34,37 C34,35.34 35.34,34 37,34 L71,34 C72.66,34 74,35.34 74,37 L74,63 C74,64.66 72.66,66 71,66 L37,66 C35.34,66 34,64.66 34,63 Z" />
+    <!-- Ambient clock bars inside display -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M40,44 L54,44 L54,48 L40,48 Z" />
+    <path
+        android:fillColor="#7DD3FC"
+        android:pathData="M40,52 L50,52 L50,55 L40,55 Z" />
+    <!-- Glance card dot -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M62,43 L68,43 L68,57 L62,57 Z" />
+    <!-- Stand base -->
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M44,74 L64,74 L66,78 L42,78 Z" />
+</vector>
