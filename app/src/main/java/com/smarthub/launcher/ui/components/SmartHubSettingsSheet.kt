@@ -459,7 +459,7 @@ fun SmartHubSettingsSheet(
                             text = if (hasGeminiKey) {
                                 "Status: Connected — full Gemini voice Q&A, live news, and smart-hub tools enabled."
                             } else {
-                                "No key needed for local commands (Play music, Show lyrics, Timers, Smart Home toggles, Open apps). A free Gemini API key unlocks full AI Q&A (e.g. \"How many tsp in a cup?\"), live news & Google Search, and natural-language controls."
+                                "No key needed for offline voice commands (Play/Pause/Skip music, Volume up/down/%, Show lyrics, Weather, Time, Calendar, Timers, Smart Home, Tasks, Open apps). A free Gemini API key adds general Q&A (e.g. \"How many tsp in a cup?\") and live news/web search."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (hasGeminiKey) style.accent else style.textSecondary,

@@ -244,6 +244,39 @@ class GeminiAssistantRepository(private val context: Context) {
     }
 
     /**
+     * Appends an instant local/offline command exchange into the assistant transcript so
+     * users get both visual text confirmation and vocal speaker feedback without an API key.
+     */
+    fun recordLocalExchange(
+        userPrompt: String,
+        replyText: String,
+        actionBadges: List<String> = emptyList(),
+    ) {
+        val cleanPrompt = userPrompt.trim()
+        val cleanReply = replyText.trim()
+        if (cleanPrompt.isEmpty() || cleanReply.isEmpty()) return
+        _state.update {
+            it.copy(
+                messages = it.messages +
+                    GeminiMessage(
+                        id = UUID.randomUUID().toString(),
+                        isUser = true,
+                        text = cleanPrompt,
+                    ) +
+                    GeminiMessage(
+                        id = UUID.randomUUID().toString(),
+                        isUser = false,
+                        text = cleanReply,
+                        toolBadges = actionBadges,
+                    ),
+                isThinking = false,
+                partialTranscript = "",
+                errorMessage = null,
+            )
+        }
+    }
+
+    /**
      * Sends a prompt to Gemini Interactions API (`v1`) with Google Search grounding +
      * Smart Hub tool calling loop, returning the final assistant text for vocal TTS playback.
      */

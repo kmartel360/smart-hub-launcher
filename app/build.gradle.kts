@@ -19,8 +19,8 @@ android {
         applicationId = "com.smarthub.launcher"
         minSdk = 35
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.8.1-gemini-setup"
+        versionCode = 12
+        versionName = "0.8.2-offline-voice"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

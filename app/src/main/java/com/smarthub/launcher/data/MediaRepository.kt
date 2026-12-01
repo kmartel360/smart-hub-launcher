@@ -275,6 +275,14 @@ class MediaRepository(private val context: Context) {
         }
     }
 
+    fun pause() {
+        currentController()?.transportControls?.pause()
+    }
+
+    fun play() {
+        currentController()?.transportControls?.play()
+    }
+
     fun skipNext() {
         currentController()?.transportControls?.skipToNext()
     }

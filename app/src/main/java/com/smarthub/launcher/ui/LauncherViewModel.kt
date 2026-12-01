@@ -16,6 +16,8 @@ import com.smarthub.launcher.data.GeminiAssistantRepository
 import com.smarthub.launcher.data.GeminiProtocol
 import com.smarthub.launcher.data.HubSettingsRepository
 import com.smarthub.launcher.data.LauncherLogic
+import com.smarthub.launcher.data.LocalVoiceCommand
+import com.smarthub.launcher.data.LocalVoiceCommandParser
 import com.smarthub.launcher.data.LyricsRepository
 import com.smarthub.launcher.data.MediaRepository
 import com.smarthub.launcher.data.SmartHomeRepository
@@ -665,23 +667,15 @@ class LauncherViewModel(
         val cmd = rawCommand.trim()
         if (cmd.isEmpty()) return
 
-        val lower = cmd.lowercase()
-        // Instant local UI commands (work in <50ms both with and without Gemini API key)
-        if (lower == "lyrics" ||
-            lower == "show lyrics" ||
-            lower == "show the lyrics" ||
-            lower == "open lyrics" ||
-            lower == "display lyrics"
-        ) {
-            showLyricsOnMusicPage()
-            return
-        }
-        if (lower == "hide lyrics" || lower == "show up next" || lower == "up next") {
-            showUpNextOnMusicPage()
-            return
+        val parsedLocal = LocalVoiceCommandParser.parse(cmd)
+        val hasApiKey = geminiAssistantRepository.state.value.config.apiKey.isNotBlank()
+
+        // 1. Instant local commands execute in <50ms both with and without a Gemini API key
+        if (parsedLocal != null && parsedLocal.isInstantLocal) {
+            if (executeLocalVoiceCommand(cmd, parsedLocal)) return
         }
 
-        val hasApiKey = geminiAssistantRepository.state.value.config.apiKey.isNotBlank()
+        // 2. When a Gemini API key is configured, route general & conversational queries to Gemini 4
         if (hasApiKey) {
             viewModelScope.launch {
                 val replyText = geminiAssistantRepository.askGemini(cmd, hubToolExecutor)
@@ -692,74 +686,256 @@ class LauncherViewModel(
             return
         }
 
-        // Offline / No-API-key fallback for instant local commands
-        val timerMatch = Regex("""(\d{1,3})\s*(?:m|min|minute|minutes)""").find(lower)
-        if (lower.contains("timer") && timerMatch != null) {
-            val mins = timerMatch.groupValues[1].toIntOrNull() ?: 5
-            startQuickTimer("${mins}m Timer", mins)
-            voiceEngine.speak("Started a $mins minute timer.")
+        // 3. No-API-key local command fallback (play music, smart home, tasks, open app)
+        if (parsedLocal != null && executeLocalVoiceCommand(cmd, parsedLocal)) {
             return
-        }
-        if (lower.contains("ambient") || lower.contains("clock mode") || lower.contains("standby")) {
-            closeGeminiOverlay()
-            openAmbientMode()
-            return
-        }
-        if (lower.startsWith("continue music") || lower.startsWith("resume music") || lower == "continue" || lower == "resume") {
-            val snap = uiState.value.glance
-            if (snap.settings.defaultMusicService == DefaultMusicService.SPOTIFY && snap.spotifyConnect.isConnected) {
-                continueSpotifyOnTablet()
-            } else {
-                resumeDefaultMusic()
-            }
-            return
-        }
-        if (lower.startsWith("play ")) {
-            val defaultService = uiState.value.glance.settings.defaultMusicService
-            val targetPkg = when {
-                lower.contains("spotify") -> MediaSourceApp.SPOTIFY.packageName
-                lower.contains("youtube") -> MediaSourceApp.YOUTUBE_MUSIC.packageName
-                else -> defaultService.packageName
-            }
-            val cleanedQuery = cmd
-                .removePrefix("play ")
-                .removePrefix("Play ")
-                .replace(Regex("""\s+on\s+(spotify|youtube music|youtube)$""", RegexOption.IGNORE_CASE), "")
-                .trim()
-            if (mediaRepository.playFromSearch(cleanedQuery, targetPkg)) {
-                showFeedback("Playing \"$cleanedQuery\"")
-                return
-            }
-        }
-        if (lower.startsWith("turn on ") || lower.startsWith("turn off ") || lower.startsWith("toggle ")) {
-            val targetName = lower
-                .removePrefix("turn on ")
-                .removePrefix("turn off ")
-                .removePrefix("toggle ")
-                .trim()
-            val device = uiState.value.glance.smartHome.devices.firstOrNull {
-                it.name.contains(targetName, ignoreCase = true)
-            }
-            if (device != null) {
-                toggleSmartDevice(device)
-                showFeedback("Updated ${device.name}")
-                return
-            }
-        }
-        if (lower.startsWith("open ")) {
-            val appQuery = lower.removePrefix("open ").trim()
-            val match = uiState.value.allApps.firstOrNull {
-                it.label.contains(appQuery, ignoreCase = true)
-            }
-            if (match != null) {
-                launchApp(match)
-                return
-            }
         }
 
-        // Prompt user to add API key for full Gemini answers/news
+        // 4. General Q&A requires a free Gemini API key — show helpful message in overlay
         viewModelScope.launch {
             geminiAssistantRepository.askGemini(cmd, hubToolExecutor)
+        }
+    }
+
+    private fun executeLocalVoiceCommand(rawCommand: String, command: LocalVoiceCommand): Boolean {
+        val stateNow = uiState.value
+        val snap = stateNow.glance
+
+        return when (command) {
+            LocalVoiceCommand.ShowLyrics -> {
+                showLyricsOnMusicPage()
+                true
+            }
+
+            LocalVoiceCommand.ShowUpNext -> {
+                showUpNextOnMusicPage()
+                true
+            }
+
+            LocalVoiceCommand.PauseMedia -> {
+                mediaRepository.pause()
+                respondLocally(rawCommand, "Paused playback.", badge = "Media · Paused", speak = false)
+                true
+            }
+
+            LocalVoiceCommand.ResumeMedia -> {
+                if (snap.media.activeSession != null) {
+                    mediaRepository.play()
+                    respondLocally(rawCommand, "Resumed playback.", badge = "Media · Playing", speak = false)
+                } else if (snap.settings.defaultMusicService == DefaultMusicService.SPOTIFY &&
+                    snap.spotifyConnect.isConnected
+                ) {
+                    continueSpotifyOnTablet()
+                    respondLocally(rawCommand, "Continuing Spotify on this tablet.", badge = "Spotify Connect")
+                } else {
+                    resumeDefaultMusic()
+                    respondLocally(
+                        rawCommand,
+                        "Resuming ${snap.settings.defaultMusicService.displayName}.",
+                        badge = snap.settings.defaultMusicService.displayName,
+                        speak = false,
+                    )
+                }
+                true
+            }
+
+            LocalVoiceCommand.NextTrack -> {
+                mediaRepository.skipNext()
+                respondLocally(rawCommand, "Skipped to the next track.", badge = "Media · Next", speak = false)
+                true
+            }
+
+            LocalVoiceCommand.PreviousTrack -> {
+                mediaRepository.skipPrevious()
+                respondLocally(rawCommand, "Went back to the previous track.", badge = "Media · Previous", speak = false)
+                true
+            }
+
+            LocalVoiceCommand.VolumeUp -> {
+                val target = (snap.media.mediaVolumePercent + 15).coerceAtMost(100)
+                mediaRepository.setMediaVolumePercent(target)
+                respondLocally(rawCommand, "Volume set to $target%.", badge = "Volume · $target%", speak = false)
+                true
+            }
+
+            LocalVoiceCommand.VolumeDown -> {
+                val target = (snap.media.mediaVolumePercent - 15).coerceAtLeast(0)
+                mediaRepository.setMediaVolumePercent(target)
+                respondLocally(rawCommand, "Volume set to $target%.", badge = "Volume · $target%", speak = false)
+                true
+            }
+
+            LocalVoiceCommand.MuteVolume -> {
+                mediaRepository.setMediaVolumePercent(0)
+                respondLocally(rawCommand, "Speakers muted.", badge = "Volume · Muted", speak = false)
+                true
+            }
+
+            is LocalVoiceCommand.SetVolume -> {
+                mediaRepository.setMediaVolumePercent(command.percent)
+                respondLocally(
+                    rawCommand,
+                    "Volume set to ${command.percent}%.",
+                    badge = "Volume · ${command.percent}%",
+                    speak = false,
+                )
+                true
+            }
+
+            LocalVoiceCommand.AskWeather -> {
+                val weather = snap.weather
+                val reply = if (weather != null) {
+                    val unitF = snap.settings.useFahrenheit
+                    val nowTemp = WeatherMapper.formatTemperature(weather.tempF, unitF)
+                    val hi = WeatherMapper.formatTemperature(weather.highF, unitF)
+                    val lo = WeatherMapper.formatTemperature(weather.lowF, unitF)
+                    val loc = weather.locationName.takeIf { it.isNotBlank() }?.let { " in $it" }.orEmpty()
+                    "It's currently $nowTemp and ${weather.description.lowercase()}$loc, with a high of $hi and a low of $lo."
+                } else {
+                    "Weather isn't loaded yet — set your city or allow Location in Smart Hub Settings."
+                }
+                respondLocally(rawCommand, reply, badge = "Weather", keepOverlayOpen = true)
+                true
+            }
+
+            LocalVoiceCommand.AskTime -> {
+                val (timeText, amPm) = stateNow.systemStatus.displayTime(snap.settings.use24HourOverride)
+                val fullTime = listOf(timeText, amPm).filter { it.isNotBlank() }.joinToString(" ")
+                val reply = "It's $fullTime on ${stateNow.systemStatus.dateText}."
+                respondLocally(rawCommand, reply, badge = "Clock", keepOverlayOpen = true)
+                true
+            }
+
+            LocalVoiceCommand.AskNowPlaying -> {
+                val active = snap.media.activeSession
+                val remote = snap.spotifyConnect.currentOrRecentTrack
+                val reply = when {
+                    active != null -> {
+                        val artistPart = active.artist.takeIf { it.isNotBlank() }?.let { " by $it" }.orEmpty()
+                        "Now playing ${active.title}$artistPart on ${active.sourceLabel}."
+                    }
+                    remote != null -> {
+                        val artistPart = remote.artist.takeIf { it.isNotBlank() }?.let { " by $it" }.orEmpty()
+                        val where = remote.deviceName?.let { " on $it" } ?: " recently on Spotify"
+                        "Last heard ${remote.title}$artistPart$where."
+                    }
+                    else -> "Nothing is playing right now."
+                }
+                respondLocally(rawCommand, reply, badge = "Now Playing", keepOverlayOpen = true)
+                true
+            }
+
+            LocalVoiceCommand.AskSchedule -> {
+                val upcoming = snap.calendarEvents.firstOrNull()
+                val reply = if (upcoming != null) {
+                    val timeStr = if (upcoming.isAllDay) {
+                        "all day"
+                    } else {
+                        val fmt = java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.getDefault())
+                        "at " + java.time.Instant.ofEpochMilli(upcoming.startMillis)
+                            .atZone(java.time.ZoneId.systemDefault())
+                            .format(fmt)
+                    }
+                    "Next up on your calendar is ${upcoming.title} $timeStr."
+                } else if (!snap.hasCalendarPermission) {
+                    "Grant Calendar permission in Smart Hub Settings so I can read your schedule."
+                } else {
+                    "Your calendar is clear for the next 48 hours."
+                }
+                respondLocally(rawCommand, reply, badge = "Calendar", keepOverlayOpen = true)
+                true
+            }
+
+            is LocalVoiceCommand.SetTimer -> {
+                startQuickTimer(command.label, command.minutes)
+                respondLocally(
+                    rawCommand,
+                    "Started a ${command.minutes}-minute timer.",
+                    badge = "Timer · ${command.minutes}m",
+                )
+                true
+            }
+
+            LocalVoiceCommand.EnterAmbientMode -> {
+                closeGeminiOverlay()
+                openAmbientMode()
+                true
+            }
+
+            is LocalVoiceCommand.PlayMusic -> {
+                val defaultService = snap.settings.defaultMusicService
+                val targetPkg = command.explicitPackage ?: defaultService.packageName
+                val serviceName = when (targetPkg) {
+                    MediaSourceApp.SPOTIFY.packageName -> "Spotify"
+                    MediaSourceApp.YOUTUBE_MUSIC.packageName -> "YouTube Music"
+                    else -> defaultService.displayName
+                }
+                if (mediaRepository.playFromSearch(command.query, targetPkg)) {
+                    respondLocally(
+                        rawCommand,
+                        "Playing \"${command.query}\" on $serviceName.",
+                        badge = "Play · $serviceName",
+                        speak = false,
+                    )
+                    true
+                } else {
+                    false
+                }
+            }
+
+            is LocalVoiceCommand.ControlSmartHome -> {
+                val device = snap.smartHome.devices.firstOrNull {
+                    it.name.contains(command.deviceQuery, ignoreCase = true)
+                } ?: return false
+                when (command.action) {
+                    "on" -> if (!device.isOn) toggleSmartDevice(device)
+                    "off" -> if (device.isOn) toggleSmartDevice(device)
+                    else -> toggleSmartDevice(device)
+                }
+                val verb = when (command.action) {
+                    "on" -> "Turned on"
+                    "off" -> "Turned off"
+                    else -> "Toggled"
+                }
+                respondLocally(rawCommand, "$verb ${device.name}.", badge = "Smart Home")
+                true
+            }
+
+            is LocalVoiceCommand.AddTask -> {
+                addTask(command.title)
+                respondLocally(rawCommand, "Added \"${command.title}\" to your tasks.", badge = "Tasks")
+                true
+            }
+
+            is LocalVoiceCommand.OpenApp -> {
+                val match = stateNow.allApps.firstOrNull {
+                    it.label.contains(command.appQuery, ignoreCase = true)
+                } ?: return false
+                closeGeminiOverlay()
+                launchApp(match)
+                true
+            }
+        }
+    }
+
+    private fun respondLocally(
+        userPrompt: String,
+        replyText: String,
+        badge: String? = null,
+        speak: Boolean = true,
+        keepOverlayOpen: Boolean = false,
+    ) {
+        geminiAssistantRepository.recordLocalExchange(
+            userPrompt = userPrompt,
+            replyText = replyText,
+            actionBadges = listOfNotNull(badge),
+        )
+        showFeedback(replyText)
+        if (keepOverlayOpen) {
+            localState.update { it.copy(isGeminiOverlayOpen = true) }
+        }
+        if (speak && geminiAssistantRepository.state.value.config.speakResponses) {
+            voiceEngine.speak(replyText)
         }
     }
 
