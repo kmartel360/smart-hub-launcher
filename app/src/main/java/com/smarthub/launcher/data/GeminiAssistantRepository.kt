@@ -60,9 +60,9 @@ object GeminiProtocol {
         arr.put(
             functionDef(
                 name = "control_media",
-                description = "Control current media playback or speaker volume on the tablet.",
+                description = "Control current media playback, speaker volume, or show/hide live synced lyrics on the Music dashboard.",
                 properties = mapOf(
-                    "action" to ("string" to "One of: play, pause, toggle, next, previous, volume_up, volume_down, set_volume"),
+                    "action" to ("string" to "One of: play, pause, toggle, next, previous, volume_up, volume_down, set_volume, show_lyrics, show_up_next"),
                     "volume_percent" to ("integer" to "Optional volume 0 to 100 when action is set_volume"),
                 ),
                 required = listOf("action"),

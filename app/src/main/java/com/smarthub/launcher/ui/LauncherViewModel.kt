@@ -1,6 +1,7 @@
 package com.smarthub.launcher.ui
 
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -18,6 +19,7 @@ import com.smarthub.launcher.data.LyricsRepository
 import com.smarthub.launcher.data.MediaRepository
 import com.smarthub.launcher.data.SmartHomeRepository
 import com.smarthub.launcher.data.SmartHubToolExecutor
+import com.smarthub.launcher.data.SpotifyConnectRepository
 import com.smarthub.launcher.data.SystemStatusMonitor
 import com.smarthub.launcher.data.TasksStore
 import com.smarthub.launcher.data.TimerAlarmRepository
@@ -28,6 +30,7 @@ import com.smarthub.launcher.data.model.CalendarEventItem
 import com.smarthub.launcher.data.model.CitySearchResult
 import com.smarthub.launcher.data.model.DashboardPage
 import com.smarthub.launcher.data.model.DefaultDashboardPages
+import com.smarthub.launcher.data.model.DefaultMusicService
 import com.smarthub.launcher.data.model.GeminiModelOption
 import com.smarthub.launcher.data.model.GeminiUiState
 import com.smarthub.launcher.data.model.HubSettings
@@ -35,12 +38,15 @@ import com.smarthub.launcher.data.model.HubTaskItem
 import com.smarthub.launcher.data.model.HubThemePreset
 import com.smarthub.launcher.data.model.HubWidgetType
 import com.smarthub.launcher.data.model.InstalledApp
+import com.smarthub.launcher.data.model.LastPlayedLocalTrack
 import com.smarthub.launcher.data.model.LyricsState
 import com.smarthub.launcher.data.model.MediaPlaybackState
 import com.smarthub.launcher.data.model.MediaSourceApp
 import com.smarthub.launcher.data.model.SmartHomeDevice
 import com.smarthub.launcher.data.model.SmartHomeProvider
 import com.smarthub.launcher.data.model.SmartHomeState
+import com.smarthub.launcher.data.model.SpotifyConnectState
+import com.smarthub.launcher.data.model.SpotifyRemoteTrack
 import com.smarthub.launcher.data.model.SurfaceStyle
 import com.smarthub.launcher.data.model.SystemStatus
 import com.smarthub.launcher.data.model.WeatherSnapshot
@@ -70,6 +76,7 @@ data class GlanceDataState(
     val ambientLux: Float? = null,
     val media: MediaPlaybackState = MediaPlaybackState(),
     val lyrics: LyricsState = LyricsState.Idle,
+    val spotifyConnect: SpotifyConnectState = SpotifyConnectState(),
     val smartHome: SmartHomeState = SmartHomeState(),
     val gemini: GeminiUiState = GeminiUiState(),
 )
@@ -93,6 +100,7 @@ data class LauncherUiState(
     val isGeminiOverlayOpen: Boolean = false,
     val showMusicLyrics: Boolean = false,
     val showHomeDashboardWhilePlaying: Boolean = false,
+    val requestedMusicPageTick: Int = 0,
     val searchQuery: String = "",
     val citySearchQuery: String = "",
     val citySearchResults: List<CitySearchResult> = emptyList(),
@@ -113,6 +121,7 @@ private data class LocalInteractionState(
     val isGeminiOverlayOpen: Boolean = false,
     val showMusicLyrics: Boolean = false,
     val showHomeDashboardWhilePlaying: Boolean = false,
+    val requestedMusicPageTick: Int = 0,
     val searchQuery: String = "",
     val citySearchQuery: String = "",
     val citySearchResults: List<CitySearchResult> = emptyList(),
@@ -133,6 +142,7 @@ class LauncherViewModel(
     private val ambientLightMonitor: AmbientLightMonitor,
     private val mediaRepository: MediaRepository,
     private val lyricsRepository: LyricsRepository,
+    private val spotifyConnectRepository: SpotifyConnectRepository,
     private val smartHomeRepository: SmartHomeRepository,
     private val dashboardPagesRepository: DashboardPagesRepository,
     private val geminiAssistantRepository: GeminiAssistantRepository,
@@ -172,10 +182,11 @@ class LauncherViewModel(
         combine(
             mediaRepository.state,
             lyricsRepository.lyricsState,
+            spotifyConnectRepository.state,
             smartHomeRepository.state,
             geminiAssistantRepository.state,
-        ) { mediaState, lyricsState, smartHomeState, geminiState ->
-            Quad(mediaState, lyricsState, smartHomeState, geminiState)
+        ) { mediaState, lyricsState, spotifyState, smartHomeState, geminiState ->
+            Quint(mediaState, lyricsState, spotifyState, smartHomeState, geminiState)
         },
     ) { base, hasCalPerm, tasks, timing, mediaExtras ->
         base.copy(
@@ -187,8 +198,9 @@ class LauncherViewModel(
             ambientLux = timing.fourth,
             media = mediaExtras.first,
             lyrics = mediaExtras.second,
-            smartHome = mediaExtras.third,
-            gemini = mediaExtras.fourth,
+            spotifyConnect = mediaExtras.third,
+            smartHome = mediaExtras.fourth,
+            gemini = mediaExtras.fifth,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -233,6 +245,7 @@ class LauncherViewModel(
             isGeminiOverlayOpen = interaction.isGeminiOverlayOpen,
             showMusicLyrics = interaction.showMusicLyrics,
             showHomeDashboardWhilePlaying = interaction.showHomeDashboardWhilePlaying,
+            requestedMusicPageTick = interaction.requestedMusicPageTick,
             searchQuery = interaction.searchQuery,
             citySearchQuery = interaction.citySearchQuery,
             citySearchResults = interaction.citySearchResults,
@@ -280,6 +293,9 @@ class LauncherViewModel(
         ambientLightMonitor.start()
         viewModelScope.launch {
             calendarRepository.refreshUpcomingEvents()
+            if (spotifyConnectRepository.state.value.isConnected) {
+                spotifyConnectRepository.refreshRemoteState()
+            }
         }
     }
 
@@ -467,16 +483,17 @@ class LauncherViewModel(
                 "play_music" -> {
                     val query = args.optString("query").trim()
                     val service = args.optString("service", "any").lowercase()
+                    val defaultService = uiState.value.glance.settings.defaultMusicService
                     val pkg = when {
                         service.contains("spotify") -> MediaSourceApp.SPOTIFY.packageName
                         service.contains("youtube") -> MediaSourceApp.YOUTUBE_MUSIC.packageName
-                        else -> null
+                        else -> defaultService.packageName
                     }
                     val ok = mediaRepository.playFromSearch(query, pkg)
                     val label = when (pkg) {
                         MediaSourceApp.SPOTIFY.packageName -> "Spotify"
                         MediaSourceApp.YOUTUBE_MUSIC.packageName -> "YouTube Music"
-                        else -> "Music"
+                        else -> defaultService.displayName
                     }
                     JSONObject().put("ok", ok).put("query", query).put("service", label).toString() to
                         "Playing \"$query\" on $label"
@@ -485,7 +502,21 @@ class LauncherViewModel(
                 "control_media" -> {
                     val action = args.optString("action").lowercase()
                     when (action) {
-                        "play", "pause", "toggle" -> mediaRepository.togglePlayPause()
+                        "play" -> {
+                            val snap = uiState.value.glance
+                            if (snap.media.activeSession != null) {
+                                mediaRepository.togglePlayPause()
+                            } else if (snap.settings.defaultMusicService == DefaultMusicService.SPOTIFY &&
+                                snap.spotifyConnect.isConnected
+                            ) {
+                                spotifyConnectRepository.continueOnTablet(
+                                    onWakeLocalSpotify = { uri -> mediaRepository.openSpotifyUri(uri) },
+                                )
+                            } else {
+                                mediaRepository.resumeDefaultService(snap.settings.defaultMusicService)
+                            }
+                        }
+                        "pause", "toggle" -> mediaRepository.togglePlayPause()
                         "next" -> mediaRepository.skipNext()
                         "previous" -> mediaRepository.skipPrevious()
                         "volume_up" -> mediaRepository.setMediaVolumePercent(
@@ -497,6 +528,16 @@ class LauncherViewModel(
                         "set_volume" -> {
                             val vol = args.optInt("volume_percent", 50)
                             mediaRepository.setMediaVolumePercent(vol)
+                        }
+                        "show_lyrics", "lyrics" -> {
+                            showLyricsOnMusicPage()
+                            return JSONObject().put("ok", true).put("action", "show_lyrics").toString() to
+                                "Showing Live Lyrics"
+                        }
+                        "show_up_next", "hide_lyrics", "up_next" -> {
+                            showUpNextOnMusicPage()
+                            return JSONObject().put("ok", true).put("action", "show_up_next").toString() to
+                                "Showing Up Next"
                         }
                     }
                     JSONObject().put("ok", true).put("action", action).toString() to "Media: $action"
@@ -563,6 +604,7 @@ class LauncherViewModel(
                         taskArr.put(JSONObject().put("title", t.title).put("done", t.isDone))
                     }
                     obj.put("tasks", taskArr)
+                    obj.put("default_music_service", snap.settings.defaultMusicService.displayName)
                     snap.media.activeSession?.let { m ->
                         obj.put(
                             "now_playing",
@@ -571,6 +613,16 @@ class LauncherViewModel(
                                 .put("artist", m.artist)
                                 .put("source", m.sourceLabel)
                                 .put("is_playing", m.isPlaying),
+                        )
+                    }
+                    snap.spotifyConnect.currentOrRecentTrack?.let { remote ->
+                        obj.put(
+                            "spotify_remote_or_recent",
+                            JSONObject()
+                                .put("title", remote.title)
+                                .put("artist", remote.artist)
+                                .put("device", remote.deviceName ?: "Recent history")
+                                .put("is_currently_playing", remote.isCurrentlyPlaying),
                         )
                     }
                     val devArr = JSONArray()
@@ -605,6 +657,22 @@ class LauncherViewModel(
         val cmd = rawCommand.trim()
         if (cmd.isEmpty()) return
 
+        val lower = cmd.lowercase()
+        // Instant local UI commands (work in <50ms both with and without Gemini API key)
+        if (lower == "lyrics" ||
+            lower == "show lyrics" ||
+            lower == "show the lyrics" ||
+            lower == "open lyrics" ||
+            lower == "display lyrics"
+        ) {
+            showLyricsOnMusicPage()
+            return
+        }
+        if (lower == "hide lyrics" || lower == "show up next" || lower == "up next") {
+            showUpNextOnMusicPage()
+            return
+        }
+
         val hasApiKey = geminiAssistantRepository.state.value.config.apiKey.isNotBlank()
         if (hasApiKey) {
             viewModelScope.launch {
@@ -617,7 +685,6 @@ class LauncherViewModel(
         }
 
         // Offline / No-API-key fallback for instant local commands
-        val lower = cmd.lowercase()
         val timerMatch = Regex("""(\d{1,3})\s*(?:m|min|minute|minutes)""").find(lower)
         if (lower.contains("timer") && timerMatch != null) {
             val mins = timerMatch.groupValues[1].toIntOrNull() ?: 5
@@ -630,11 +697,21 @@ class LauncherViewModel(
             openAmbientMode()
             return
         }
+        if (lower.startsWith("continue music") || lower.startsWith("resume music") || lower == "continue" || lower == "resume") {
+            val snap = uiState.value.glance
+            if (snap.settings.defaultMusicService == DefaultMusicService.SPOTIFY && snap.spotifyConnect.isConnected) {
+                continueSpotifyOnTablet()
+            } else {
+                resumeDefaultMusic()
+            }
+            return
+        }
         if (lower.startsWith("play ")) {
+            val defaultService = uiState.value.glance.settings.defaultMusicService
             val targetPkg = when {
                 lower.contains("spotify") -> MediaSourceApp.SPOTIFY.packageName
                 lower.contains("youtube") -> MediaSourceApp.YOUTUBE_MUSIC.packageName
-                else -> null
+                else -> defaultService.packageName
             }
             val cleanedQuery = cmd
                 .removePrefix("play ")
@@ -709,6 +786,16 @@ class LauncherViewModel(
 
     fun setSurfaceStyle(style: SurfaceStyle) {
         viewModelScope.launch { hubSettingsRepository.setSurfaceStyle(style) }
+    }
+
+    fun setDefaultMusicService(service: DefaultMusicService) {
+        viewModelScope.launch {
+            hubSettingsRepository.setDefaultMusicService(service)
+            showFeedback("Default music set to ${service.displayName}")
+            if (service == DefaultMusicService.SPOTIFY && spotifyConnectRepository.state.value.isConnected) {
+                spotifyConnectRepository.refreshRemoteState()
+            }
+        }
     }
 
     fun setShowWeather(show: Boolean) {
@@ -872,6 +959,115 @@ class LauncherViewModel(
 
     fun createNotificationAccessIntent(): Intent = mediaRepository.createNotificationAccessIntent()
 
+    fun resumeDefaultMusic() {
+        val defaultService = uiState.value.glance.settings.defaultMusicService
+        if (!mediaRepository.resumeDefaultService(defaultService)) {
+            showFeedback("${defaultService.displayName} is not installed on this tablet")
+        }
+    }
+
+    fun playQueryOnDefaultMusic(query: String) {
+        val defaultService = uiState.value.glance.settings.defaultMusicService
+        if (mediaRepository.playFromSearch(query, defaultService.packageName)) {
+            showFeedback("Playing \"$query\" on ${defaultService.displayName}")
+        } else {
+            showFeedback("${defaultService.displayName} is not installed on this tablet")
+        }
+    }
+
+    fun playLocalHistoryTrack(track: LastPlayedLocalTrack) {
+        val query = listOf(track.title, track.artist).filter { it.isNotBlank() }.joinToString(" ")
+        val pkg = track.sourceApp.packageName.ifBlank {
+            uiState.value.glance.settings.defaultMusicService.packageName
+        }
+        if (mediaRepository.playFromSearch(query, pkg)) {
+            showFeedback("Playing \"${track.title}\"")
+        } else {
+            showFeedback("Unable to replay \"${track.title}\"")
+        }
+    }
+
+    fun showLyricsOnMusicPage() {
+        val session = mediaRepository.state.value.activeSession
+        localState.update {
+            it.copy(
+                showMusicLyrics = true,
+                isGeminiOverlayOpen = false,
+                isAmbientModeOpen = false,
+                isSettingsOpen = false,
+                isDrawerOpen = false,
+                requestedMusicPageTick = it.requestedMusicPageTick + 1,
+            )
+        }
+        if (session != null) {
+            viewModelScope.launch { lyricsRepository.loadLyricsFor(session) }
+            showFeedback("Showing lyrics for ${session.title}")
+        } else {
+            showFeedback("Start playing a song to view live synced lyrics")
+        }
+    }
+
+    fun showUpNextOnMusicPage() {
+        localState.update {
+            it.copy(
+                showMusicLyrics = false,
+                isGeminiOverlayOpen = false,
+                isAmbientModeOpen = false,
+                requestedMusicPageTick = it.requestedMusicPageTick + 1,
+            )
+        }
+    }
+
+    // Spotify Connect (PKCE OAuth & Car-to-Tablet Handoff)
+    fun saveSpotifyClientId(clientId: String) {
+        viewModelScope.launch {
+            spotifyConnectRepository.saveClientId(clientId)
+            showFeedback("Saved Spotify Client ID")
+        }
+    }
+
+    fun beginSpotifySignIn(clientId: String) {
+        viewModelScope.launch {
+            val (_, msg) = spotifyConnectRepository.beginPkceSignIn(clientId)
+            showFeedback(msg)
+        }
+    }
+
+    fun handleSpotifyAuthCallback(uri: Uri) {
+        viewModelScope.launch {
+            val (_, msg) = spotifyConnectRepository.handleAuthCallback(uri)
+            showFeedback(msg)
+        }
+    }
+
+    fun disconnectSpotify() {
+        viewModelScope.launch {
+            spotifyConnectRepository.disconnect()
+            showFeedback("Disconnected Spotify")
+        }
+    }
+
+    fun refreshSpotifyConnect() {
+        viewModelScope.launch {
+            if (spotifyConnectRepository.state.value.isConnected) {
+                spotifyConnectRepository.refreshRemoteState()
+            } else {
+                showFeedback("Sign in to Spotify in Settings for car handoff")
+            }
+        }
+    }
+
+    fun continueSpotifyOnTablet(track: SpotifyRemoteTrack? = null) {
+        viewModelScope.launch {
+            val (_, msg) = spotifyConnectRepository.continueOnTablet(
+                specificTrack = track,
+                onWakeLocalSpotify = { uri -> mediaRepository.openSpotifyUri(uri) },
+            )
+            showFeedback(msg)
+            mediaRepository.refreshAccessAndSessions()
+        }
+    }
+
     // Smart Home Controls (Home Assistant / Google Home / Demo)
     fun setSmartHomeProvider(provider: SmartHomeProvider) {
         viewModelScope.launch { smartHomeRepository.setProvider(provider) }
@@ -1029,6 +1225,14 @@ class LauncherViewModel(
         val fourth: D,
     )
 
+    private data class Quint<A, B, C, D, E>(
+        val first: A,
+        val second: B,
+        val third: C,
+        val fourth: D,
+        val fifth: E,
+    )
+
     class Factory(
         private val appsRepository: AppsRepository,
         private val dockPreferencesRepository: DockPreferencesRepository,
@@ -1041,6 +1245,7 @@ class LauncherViewModel(
         private val ambientLightMonitor: AmbientLightMonitor,
         private val mediaRepository: MediaRepository,
         private val lyricsRepository: LyricsRepository,
+        private val spotifyConnectRepository: SpotifyConnectRepository,
         private val smartHomeRepository: SmartHomeRepository,
         private val dashboardPagesRepository: DashboardPagesRepository,
         private val geminiAssistantRepository: GeminiAssistantRepository,
@@ -1060,6 +1265,7 @@ class LauncherViewModel(
                 ambientLightMonitor = ambientLightMonitor,
                 mediaRepository = mediaRepository,
                 lyricsRepository = lyricsRepository,
+                spotifyConnectRepository = spotifyConnectRepository,
                 smartHomeRepository = smartHomeRepository,
                 dashboardPagesRepository = dashboardPagesRepository,
                 geminiAssistantRepository = geminiAssistantRepository,

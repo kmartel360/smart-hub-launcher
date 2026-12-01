@@ -43,8 +43,11 @@ import androidx.compose.ui.unit.sp
 import com.smarthub.launcher.data.WeatherMapper
 import com.smarthub.launcher.data.model.ActiveTimerItem
 import com.smarthub.launcher.data.model.DashboardPage
+import com.smarthub.launcher.data.model.DefaultMusicService
 import com.smarthub.launcher.data.model.HubWidgetType
+import com.smarthub.launcher.data.model.LastPlayedLocalTrack
 import com.smarthub.launcher.data.model.SmartHomeDevice
+import com.smarthub.launcher.data.model.SpotifyRemoteTrack
 import com.smarthub.launcher.data.model.SystemStatus
 import com.smarthub.launcher.ui.GlanceDataState
 import com.smarthub.launcher.ui.ambient.weatherConditionIcon
@@ -76,7 +79,14 @@ data class DashboardActions(
     val onReturnHomePage: () -> Unit,
     val onLaunchSpotify: () -> Unit,
     val onLaunchYouTubeMusic: () -> Unit,
+    val onSelectDefaultMusicService: (DefaultMusicService) -> Unit,
+    val onContinueSpotifyOnTablet: (SpotifyRemoteTrack?) -> Unit,
+    val onRefreshSpotifyConnect: () -> Unit,
+    val onResumeDefaultMusic: () -> Unit,
+    val onPlayQuickMusicQuery: (String) -> Unit,
+    val onPlayRecentTrack: (LastPlayedLocalTrack) -> Unit,
     val onGrantNotificationAccess: () -> Unit,
+    val onOpenOwnAppInfo: () -> Unit,
     val onToggleMusicLyrics: () -> Unit,
     val onSelectMusicUpNext: () -> Unit,
     val onSelectMusicLyrics: () -> Unit,
@@ -138,33 +148,29 @@ fun DashboardPageCanvas(
                 onSwitchSession = actions.onSwitchMediaSession,
                 onVolumeChange = actions.onMediaVolumeChange,
                 onOpenActiveApp = actions.onOpenActiveMediaApp,
+                onPlayRecentTrack = actions.onPlayRecentTrack,
                 onReturnToClockView = actions.onReturnHomePage,
                 modifier = modifier.fillMaxSize(),
             )
         } else {
-            Box(
+            MusicHandoffDashboard(
+                defaultService = glance.settings.defaultMusicService,
+                media = glance.media,
+                spotifyConnect = glance.spotifyConnect,
+                style = style,
+                onSelectDefaultService = actions.onSelectDefaultMusicService,
+                onContinueSpotifyOnTablet = actions.onContinueSpotifyOnTablet,
+                onRefreshSpotify = actions.onRefreshSpotifyConnect,
+                onResumeDefaultMusic = actions.onResumeDefaultMusic,
+                onPlayQuickQuery = actions.onPlayQuickMusicQuery,
+                onLaunchSpotify = actions.onLaunchSpotify,
+                onLaunchYouTubeMusic = actions.onLaunchYouTubeMusic,
+                onOpenSettings = actions.onOpenHubSettings,
+                onOpenOwnAppInfo = actions.onOpenOwnAppInfo,
+                onGrantNotificationAccess = actions.onGrantNotificationAccess,
+                onVolumeChange = actions.onMediaVolumeChange,
                 modifier = modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                HomeMediaPlayerCard(
-                    media = glance.media,
-                    nowElapsedMillis = glance.nowElapsedMillis,
-                    style = style,
-                    onTogglePlayPause = actions.onToggleMediaPlayPause,
-                    onSkipPrevious = actions.onSkipMediaPrevious,
-                    onSkipNext = actions.onSkipMediaNext,
-                    onSeekTo = actions.onSeekMediaTo,
-                    onSwitchSession = actions.onSwitchMediaSession,
-                    onVolumeChange = actions.onMediaVolumeChange,
-                    onOpenActiveApp = actions.onOpenActiveMediaApp,
-                    onLaunchSpotify = actions.onLaunchSpotify,
-                    onLaunchYouTubeMusic = actions.onLaunchYouTubeMusic,
-                    onGrantNotificationAccess = actions.onGrantNotificationAccess,
-                    modifier = Modifier
-                        .fillMaxWidth(0.62f)
-                        .height(220.dp),
-                )
-            }
+            )
         }
         return
     }
@@ -530,6 +536,7 @@ private fun RenderSingleWidget(
             onLaunchSpotify = actions.onLaunchSpotify,
             onLaunchYouTubeMusic = actions.onLaunchYouTubeMusic,
             onGrantNotificationAccess = actions.onGrantNotificationAccess,
+            onOpenAppInfo = actions.onOpenOwnAppInfo,
             modifier = modifier,
         )
 
@@ -560,6 +567,7 @@ private fun RenderSingleWidget(
                     onSwitchSession = actions.onSwitchMediaSession,
                     onVolumeChange = actions.onMediaVolumeChange,
                     onOpenActiveApp = actions.onOpenActiveMediaApp,
+                    onPlayRecentTrack = actions.onPlayRecentTrack,
                     modifier = modifier,
                 )
             } else {
@@ -577,6 +585,7 @@ private fun RenderSingleWidget(
                     onLaunchSpotify = actions.onLaunchSpotify,
                     onLaunchYouTubeMusic = actions.onLaunchYouTubeMusic,
                     onGrantNotificationAccess = actions.onGrantNotificationAccess,
+                    onOpenAppInfo = actions.onOpenOwnAppInfo,
                     modifier = modifier,
                 )
             }

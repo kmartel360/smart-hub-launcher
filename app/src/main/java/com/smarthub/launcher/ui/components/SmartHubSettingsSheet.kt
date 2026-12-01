@@ -51,7 +51,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.smarthub.launcher.data.SpotifyConnectProtocol
 import com.smarthub.launcher.data.model.CitySearchResult
+import com.smarthub.launcher.data.model.DefaultMusicService
 import com.smarthub.launcher.data.model.GeminiModelOption
 import com.smarthub.launcher.data.model.HubThemePreset
 import com.smarthub.launcher.data.model.SmartHomeProvider
@@ -85,6 +87,11 @@ fun SmartHubSettingsSheet(
     onRequestCalendarPermission: () -> Unit,
     onOpenOwnAppInfo: () -> Unit,
     onOpenNotificationAccessSettings: () -> Unit,
+    onSetDefaultMusicService: (DefaultMusicService) -> Unit,
+    onSaveSpotifyClientId: (String) -> Unit,
+    onBeginSpotifySignIn: (String) -> Unit,
+    onRefreshSpotifyConnect: () -> Unit,
+    onDisconnectSpotify: () -> Unit,
     onSetDefaultHomeClick: () -> Unit,
     onOpenDreamSettings: () -> Unit,
     onSetSmartHomeProvider: (SmartHomeProvider) -> Unit,
@@ -112,6 +119,9 @@ fun SmartHubSettingsSheet(
     }
     var geminiKeyDraft by remember(glance.gemini.config.apiKey) {
         mutableStateOf(glance.gemini.config.apiKey)
+    }
+    var spotifyClientIdDraft by remember(glance.spotifyConnect.clientId) {
+        mutableStateOf(glance.spotifyConnect.clientId)
     }
 
     Box(
@@ -614,8 +624,156 @@ fun SmartHubSettingsSheet(
 
                     SettingsSectionCard(title = "MEDIA (SPOTIFY & YOUTUBE MUSIC)", style = style) {
                         Text(
+                            text = "DEFAULT MUSIC SERVICE",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = style.textMuted,
+                            letterSpacing = 1.sp,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DefaultMusicService.entries.forEach { service ->
+                                val selected = settings.defaultMusicService == service
+                                val brandColor = Color(service.brandColorArgb)
+                                Surface(
+                                    onClick = { onSetDefaultMusicService(service) },
+                                    shape = style.controlShape,
+                                    color = if (selected) brandColor.copy(alpha = 0.2f) else style.chipBackground,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) brandColor.copy(alpha = 0.7f) else style.cardBorder,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = service.displayName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (selected) style.textPrimary else style.textSecondary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+                        HorizontalDivider(color = style.cardBorder)
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Spotify Connect PKCE (Car -> Tablet Handoff)
+                        val sp = glance.spotifyConnect
+                        Text(
+                            text = "SPOTIFY CONNECT (CAR → TABLET HANDOFF)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(DefaultMusicService.SPOTIFY.brandColorArgb),
+                            letterSpacing = 1.sp,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (sp.isConnected) {
+                                "Connected as ${sp.userDisplayName.ifBlank { "Spotify User" }}" +
+                                    (sp.statusMessage?.let { " · $it" } ?: "")
+                            } else {
+                                "Optional: Paste your free Spotify Developer Client ID (Dev Mode supports up to 5 personal users) and add Redirect URI: ${SpotifyConnectProtocol.REDIRECT_URI}"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = style.textSecondary,
+                        )
+                        if (!sp.errorMessage.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = sp.errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = style.accentWarm,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = spotifyClientIdDraft,
+                            onValueChange = { spotifyClientIdDraft = it },
+                            singleLine = true,
+                            label = { Text("Spotify Client ID") },
+                            placeholder = { Text("Paste Client ID from developer.spotify.com") },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = style.textPrimary,
+                                unfocusedTextColor = style.textPrimary,
+                                focusedBorderColor = Color(DefaultMusicService.SPOTIFY.brandColorArgb),
+                                unfocusedBorderColor = style.cardBorder,
+                                focusedLabelColor = Color(DefaultMusicService.SPOTIFY.brandColorArgb),
+                                unfocusedLabelColor = style.textMuted,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Surface(
+                                onClick = { onBeginSpotifySignIn(spotifyClientIdDraft) },
+                                shape = style.controlShape,
+                                color = Color(DefaultMusicService.SPOTIFY.brandColorArgb).copy(alpha = 0.2f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    Color(DefaultMusicService.SPOTIFY.brandColorArgb).copy(alpha = 0.7f),
+                                ),
+                            ) {
+                                Text(
+                                    text = if (sp.isConnected) "Reconnect Spotify" else "Sign in with Spotify",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = style.textPrimary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                )
+                            }
+                            if (spotifyClientIdDraft.isNotBlank() && spotifyClientIdDraft != sp.clientId) {
+                                Surface(
+                                    onClick = { onSaveSpotifyClientId(spotifyClientIdDraft) },
+                                    shape = style.controlShape,
+                                    color = style.chipBackground,
+                                    border = BorderStroke(1.dp, style.cardBorder),
+                                ) {
+                                    Text(
+                                        text = "Save Client ID",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = style.textSecondary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    )
+                                }
+                            }
+                            if (sp.isConnected) {
+                                Surface(
+                                    onClick = onRefreshSpotifyConnect,
+                                    shape = style.controlShape,
+                                    color = style.chipBackground,
+                                    border = BorderStroke(1.dp, style.cardBorder),
+                                ) {
+                                    Text(
+                                        text = "Sync Now",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = style.textPrimary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    )
+                                }
+                                Surface(
+                                    onClick = onDisconnectSpotify,
+                                    shape = style.controlShape,
+                                    color = style.chipBackground,
+                                    border = BorderStroke(1.dp, style.cardBorder),
+                                ) {
+                                    Text(
+                                        text = "Disconnect",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = style.textMuted,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+                        HorizontalDivider(color = style.cardBorder)
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Text(
                             text = if (glance.media.hasNotificationAccess) {
-                                "Connected (${glance.media.sessions.size} active session${if (glance.media.sessions.size == 1) "" else "s"})"
+                                "Notification Access: Connected (${glance.media.sessions.size} active session${if (glance.media.sessions.size == 1) "" else "s"})"
                             } else {
                                 "Notification Access required for live Now Playing & Lyrics"
                             },
@@ -624,7 +782,7 @@ fun SmartHubSettingsSheet(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Android 15 sideload note: If blocked as a Restricted Setting, tap 1. App Info → tap ⋮ (top right) → Allow restricted settings, then tap 2. Notification Access.",
+                            text = "Android 15 sideload note: If blocked as a Restricted Setting, tap 1. App Info → tap ⋮ (top right) → Allow restricted settings, then tap 2. Allow Smart Hub.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = style.textMuted,
                         )
@@ -650,7 +808,7 @@ fun SmartHubSettingsSheet(
                                 border = BorderStroke(1.dp, style.cardBorderActive),
                             ) {
                                 Text(
-                                    text = if (glance.media.hasNotificationAccess) "2. Manage Access" else "2. Notification Access",
+                                    text = if (glance.media.hasNotificationAccess) "2. Manage Access" else "2. Allow Smart Hub",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = style.accent,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),

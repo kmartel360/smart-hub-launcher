@@ -54,6 +54,16 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+
+            <!-- Spotify Connect OAuth 2.0 PKCE callback -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="spotify-callback"
+                    android:scheme="smarthub" />
+            </intent-filter>
         </activity>
 
         <!-- Native Android 15 Interactive Screen Saver / Dock Ambient Display -->

@@ -12,6 +12,7 @@ import com.smarthub.launcher.data.LocalTasksRepository
 import com.smarthub.launcher.data.LyricsRepository
 import com.smarthub.launcher.data.MediaRepository
 import com.smarthub.launcher.data.SmartHomeRepository
+import com.smarthub.launcher.data.SpotifyConnectRepository
 import com.smarthub.launcher.data.SystemStatusMonitor
 import com.smarthub.launcher.data.TasksStore
 import com.smarthub.launcher.data.TimerAlarmRepository
@@ -61,6 +62,9 @@ class SmartHubApplication : Application() {
     lateinit var lyricsRepository: LyricsRepository
         private set
 
+    lateinit var spotifyConnectRepository: SpotifyConnectRepository
+        private set
+
     lateinit var smartHomeRepository: SmartHomeRepository
         private set
 
@@ -86,6 +90,7 @@ class SmartHubApplication : Application() {
         ambientLightMonitor = AmbientLightMonitor(applicationContext)
         mediaRepository = MediaRepository(applicationContext)
         lyricsRepository = LyricsRepository()
+        spotifyConnectRepository = SpotifyConnectRepository(applicationContext)
         smartHomeRepository = SmartHomeRepository(applicationContext)
         dashboardPagesRepository = DashboardPagesRepository(applicationContext)
         geminiAssistantRepository = GeminiAssistantRepository(applicationContext)
@@ -94,6 +99,7 @@ class SmartHubApplication : Application() {
         }
 
         applicationScope.launch { smartHomeRepository.initializeAndRefresh() }
+        applicationScope.launch { spotifyConnectRepository.initializeAndRefresh() }
         applicationScope.launch { geminiAssistantRepository.initialize() }
         startBackgroundRefreshLoops()
     }
@@ -118,6 +124,16 @@ class SmartHubApplication : Application() {
                 calendarRepository.refreshUpcomingEvents()
                 timerAlarmRepository.refreshNextAlarm()
                 delay(5L * 60L * 1000L)
+            }
+        }
+
+        // Periodic Spotify Connect refresh (every 60s when signed in) so car playback appears automatically
+        applicationScope.launch {
+            while (isActive) {
+                delay(60L * 1000L)
+                if (spotifyConnectRepository.state.value.isConnected) {
+                    spotifyConnectRepository.refreshRemoteState()
+                }
             }
         }
     }

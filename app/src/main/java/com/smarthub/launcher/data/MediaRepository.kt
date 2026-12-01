@@ -11,10 +11,14 @@ import android.media.session.MediaController
 import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
+import android.view.KeyEvent
+import com.smarthub.launcher.data.model.DefaultMusicService
+import com.smarthub.launcher.data.model.LastPlayedLocalTrack
 import com.smarthub.launcher.data.model.MediaPlaybackState
 import com.smarthub.launcher.data.model.MediaQueueTrack
 import com.smarthub.launcher.data.model.MediaSessionInfo
@@ -24,6 +28,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.math.roundToInt
 
 /**
@@ -37,11 +43,14 @@ class MediaRepository(private val context: Context) {
     private val audioManager: AudioManager =
         context.getSystemService(AudioManager::class.java)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val lastTrackPrefs = context.getSharedPreferences("smart_hub_last_media", Context.MODE_PRIVATE)
 
     private val _state = MutableStateFlow(
         MediaPlaybackState(
             hasNotificationAccess = SmartHubMediaListenerService.isAccessGranted(context),
             mediaVolumePercent = readCurrentVolumePercent(),
+            lastLocalTrack = readRecentLocalTracks().firstOrNull() ?: readLastLocalTrack(),
+            recentLocalTracks = readRecentLocalTracks(),
         ),
     )
     val state: StateFlow<MediaPlaybackState> = _state.asStateFlow()
@@ -151,10 +160,28 @@ class MediaRepository(private val context: Context) {
                     current.selectedIndex.coerceIn(0, infos.lastIndex)
                 }
             }
+            val activeInfo = infos.getOrNull(clampedIndex)
+            val updatedRecent = if (activeInfo != null) {
+                val track = LastPlayedLocalTrack(
+                    title = activeInfo.title,
+                    artist = activeInfo.artist,
+                    sourceApp = activeInfo.sourceApp,
+                    sourceLabel = activeInfo.sourceLabel,
+                    playedAtMillis = System.currentTimeMillis(),
+                )
+                val merged = mergeRecentTrack(current.recentLocalTracks, track)
+                saveLastLocalTrack(track)
+                saveRecentLocalTracks(merged)
+                merged
+            } else {
+                current.recentLocalTracks
+            }
             current.copy(
                 sessions = infos,
                 selectedIndex = clampedIndex,
                 mediaVolumePercent = readCurrentVolumePercent(),
+                lastLocalTrack = updatedRecent.firstOrNull() ?: current.lastLocalTrack,
+                recentLocalTracks = updatedRecent,
             )
         }
     }
@@ -287,6 +314,41 @@ class MediaRepository(private val context: Context) {
 
     fun launchYouTubeMusic(): Boolean = launchPackage(MediaSourceApp.YOUTUBE_MUSIC.packageName)
 
+    fun openSpotifyUri(spotifyUri: String?): Boolean {
+        if (!spotifyUri.isNullOrBlank()) {
+            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(spotifyUri)).apply {
+                setPackage(MediaSourceApp.SPOTIFY.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val opened = runCatching {
+                context.startActivity(viewIntent)
+                true
+            }.getOrDefault(false)
+            if (opened) return true
+        }
+        return launchSpotify()
+    }
+
+    /**
+     * Resumes playback on an active paused controller if present; otherwise wakes the user's
+     * chosen default music service (Spotify or YouTube Music) and sends a media PLAY key event.
+     */
+    fun resumeDefaultService(defaultService: DefaultMusicService): Boolean {
+        val controller = currentController()
+        if (controller != null) {
+            controller.transportControls.play()
+            return true
+        }
+        val launched = launchPackage(defaultService.packageName)
+        runCatching {
+            val down = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY)
+            val up = KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY)
+            audioManager.dispatchMediaKeyEvent(down)
+            audioManager.dispatchMediaKeyEvent(up)
+        }
+        return launched
+    }
+
     /**
      * Triggers "Play <query>" directly on Spotify or YouTube Music via Android's standard
      * media search intent — also ready for Gemini Live voice tool calling.
@@ -316,8 +378,97 @@ class MediaRepository(private val context: Context) {
         _state.update { it.copy(mediaVolumePercent = clamped) }
     }
 
+    /**
+     * Jumps directly to Smart Hub's own Notification Access toggle on Android 11+ (API 30+),
+     * falling back to the full app list only if the device ROM doesn't resolve the detail screen.
+     */
     fun createNotificationAccessIntent(): Intent {
-        return Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        val component = SmartHubMediaListenerService.componentName(context).flattenToString()
+        val detailIntent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).apply {
+            putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component)
+        }
+        return if (detailIntent.resolveActivity(context.packageManager) != null) {
+            detailIntent
+        } else {
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        }
+    }
+
+    private fun readLastLocalTrack(): LastPlayedLocalTrack? {
+        val title = lastTrackPrefs.getString("title", null)?.takeIf { it.isNotBlank() } ?: return null
+        val artist = lastTrackPrefs.getString("artist", "").orEmpty()
+        val pkg = lastTrackPrefs.getString("pkg", "").orEmpty()
+        val sourceApp = MediaSourceApp.fromPackage(pkg)
+        val label = lastTrackPrefs.getString("label", sourceApp.displayName).orEmpty()
+        val at = lastTrackPrefs.getLong("played_at", 0L)
+        return LastPlayedLocalTrack(
+            title = title,
+            artist = artist,
+            sourceApp = sourceApp,
+            sourceLabel = label,
+            playedAtMillis = at,
+        )
+    }
+
+    private fun saveLastLocalTrack(track: LastPlayedLocalTrack) {
+        lastTrackPrefs.edit()
+            .putString("title", track.title)
+            .putString("artist", track.artist)
+            .putString("pkg", track.sourceApp.packageName)
+            .putString("label", track.sourceLabel)
+            .putLong("played_at", track.playedAtMillis)
+            .apply()
+    }
+
+    private fun readRecentLocalTracks(): List<LastPlayedLocalTrack> {
+        val raw = lastTrackPrefs.getString("recent_history_json", null) ?: return listOfNotNull(readLastLocalTrack())
+        return runCatching {
+            val arr = JSONArray(raw)
+            val out = mutableListOf<LastPlayedLocalTrack>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val title = obj.optString("title").trim()
+                if (title.isEmpty()) continue
+                val pkg = obj.optString("pkg").trim()
+                val sourceApp = MediaSourceApp.fromPackage(pkg)
+                out.add(
+                    LastPlayedLocalTrack(
+                        title = title,
+                        artist = obj.optString("artist").trim(),
+                        sourceApp = sourceApp,
+                        sourceLabel = obj.optString("label").ifBlank { sourceApp.displayName },
+                        playedAtMillis = obj.optLong("played_at", 0L),
+                    ),
+                )
+            }
+            out
+        }.getOrDefault(listOfNotNull(readLastLocalTrack()))
+    }
+
+    private fun saveRecentLocalTracks(tracks: List<LastPlayedLocalTrack>) {
+        val arr = JSONArray()
+        tracks.take(10).forEach { t ->
+            arr.put(
+                JSONObject()
+                    .put("title", t.title)
+                    .put("artist", t.artist)
+                    .put("pkg", t.sourceApp.packageName)
+                    .put("label", t.sourceLabel)
+                    .put("played_at", t.playedAtMillis),
+            )
+        }
+        lastTrackPrefs.edit().putString("recent_history_json", arr.toString()).apply()
+    }
+
+    private fun mergeRecentTrack(
+        existing: List<LastPlayedLocalTrack>,
+        incoming: LastPlayedLocalTrack,
+    ): List<LastPlayedLocalTrack> {
+        val key = "${incoming.title.trim().lowercase()}|${incoming.artist.trim().lowercase()}"
+        val deduped = existing.filterNot {
+            "${it.title.trim().lowercase()}|${it.artist.trim().lowercase()}" == key
+        }
+        return (listOf(incoming) + deduped).take(10)
     }
 
     private fun launchPackage(packageName: String): Boolean {

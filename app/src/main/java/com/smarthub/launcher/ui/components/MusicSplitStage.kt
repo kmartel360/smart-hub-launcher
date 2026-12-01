@@ -20,12 +20,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -58,6 +60,7 @@ import com.smarthub.launcher.data.LrcParser
 import com.smarthub.launcher.data.WeatherMapper
 import com.smarthub.launcher.data.model.CalendarEventItem
 import com.smarthub.launcher.data.model.HubThemePreset
+import com.smarthub.launcher.data.model.LastPlayedLocalTrack
 import com.smarthub.launcher.data.model.LyricsState
 import com.smarthub.launcher.data.model.MediaFormatting
 import com.smarthub.launcher.data.model.MediaPlaybackState
@@ -104,6 +107,7 @@ fun MusicSplitStage(
     onSwitchSession: () -> Unit,
     onVolumeChange: (Int) -> Unit,
     onOpenActiveApp: () -> Unit,
+    onPlayRecentTrack: (LastPlayedLocalTrack) -> Unit = {},
     onReturnToClockView: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -475,11 +479,13 @@ fun MusicSplitStage(
                 } else {
                     UpNextPanelContent(
                         session = session,
+                        recentTracks = media.recentLocalTracks,
                         weather = weather,
                         useFahrenheit = useFahrenheit,
                         calendarEvents = calendarEvents,
                         style = style,
                         onSkipToQueueItem = onSkipToQueueItem,
+                        onPlayRecentTrack = onPlayRecentTrack,
                         onOpenActiveApp = onOpenActiveApp,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -494,29 +500,45 @@ fun MusicSplitStage(
 @Composable
 private fun UpNextPanelContent(
     session: MediaSessionInfo,
+    recentTracks: List<LastPlayedLocalTrack>,
     weather: WeatherSnapshot?,
     useFahrenheit: Boolean,
     calendarEvents: List<CalendarEventItem>,
     style: HubVisualStyle,
     onSkipToQueueItem: (Long) -> Unit,
+    onPlayRecentTrack: (LastPlayedLocalTrack) -> Unit,
     onOpenActiveApp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val timeFormatter = remember { DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()) }
+    val currentKey = "${session.title.trim().lowercase()}|${session.artist.trim().lowercase()}"
+    val previouslyPlayed = remember(recentTracks, currentKey) {
+        recentTracks.filterNot {
+            "${it.title.trim().lowercase()}|${it.artist.trim().lowercase()}" == currentKey
+        }.take(6)
+    }
 
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        if (session.queueItems.isNotEmpty()) {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            ) {
-                itemsIndexed(session.queueItems, key = { idx, item -> "${item.queueId}_$idx" }) { index, track ->
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        ) {
+            if (session.queueItems.isNotEmpty()) {
+                item(key = "hdr_up_next") {
+                    Text(
+                        text = "UP NEXT",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = style.textMuted,
+                        letterSpacing = 1.sp,
+                    )
+                }
+                itemsIndexed(session.queueItems, key = { idx, item -> "q_${item.queueId}_$idx" }) { index, track ->
                     Surface(
                         onClick = { onSkipToQueueItem(track.queueId) },
                         shape = style.controlShape,
@@ -525,7 +547,7 @@ private fun UpNextPanelContent(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -555,112 +577,169 @@ private fun UpNextPanelContent(
                         }
                     }
                 }
-            }
-        } else {
-            // Many Android media apps (including Spotify) keep their queue private from MediaSession.
-            // Show a clean Up Next queue shortcut + upcoming Google Calendar events so the panel stays rich!
-            Column(
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            ) {
-                Surface(
-                    onClick = onOpenActiveApp,
-                    shape = style.controlShape,
-                    color = style.chipBackground,
-                    border = BorderStroke(1.dp, style.cardBorder),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+            } else {
+                item(key = "queue_open_shortcut") {
+                    Surface(
+                        onClick = onOpenActiveApp,
+                        shape = style.controlShape,
+                        color = style.chipBackground,
+                        border = BorderStroke(1.dp, style.cardBorder),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${session.sourceLabel} Queue",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = style.textPrimary,
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "${session.sourceLabel} keeps its upcoming track queue inside the app. Tap to open queue.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = style.textSecondary,
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${session.sourceLabel} Queue",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = style.textPrimary,
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "${session.sourceLabel} keeps its upcoming queue inside the app. Tap to open.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = style.textSecondary,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = "Open ${session.sourceLabel}",
+                                tint = style.accent,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
+                    }
+                }
+            }
+
+            // PREVIOUSLY PLAYED section (always visible inside Up Next whenever history exists)
+            if (previouslyPlayed.isNotEmpty()) {
+                item(key = "hdr_prev_played") {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = "Open ${session.sourceLabel}",
-                            tint = style.accent,
-                            modifier = Modifier.size(20.dp),
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = null,
+                            tint = style.textMuted,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "PREVIOUSLY PLAYED",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = style.textMuted,
+                            letterSpacing = 1.sp,
                         )
                     }
                 }
-
-                // Upcoming Google Calendar Agenda ("Up Next Today")
-                Text(
-                    text = "UP NEXT ON YOUR SCHEDULE",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = style.textMuted,
-                    letterSpacing = 1.sp,
-                )
-
-                if (calendarEvents.isEmpty()) {
-                    Text(
-                        text = "No upcoming calendar events in the next 48 hours.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = style.textSecondary,
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        calendarEvents.take(3).forEach { event ->
-                            val timeStr = if (event.isAllDay) {
-                                "All day"
-                            } else {
-                                Instant.ofEpochMilli(event.startMillis)
-                                    .atZone(ZoneId.systemDefault())
-                                    .format(timeFormatter)
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(style.chipBackground, style.controlShape)
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .background(
-                                                if (event.colorArgb != 0) Color(event.colorArgb) else style.accent,
-                                                shape = style.pillShape,
-                                            ),
-                                    )
+                items(
+                    items = previouslyPlayed,
+                    key = { t -> "prev_${t.title}_${t.artist}_${t.playedAtMillis}" },
+                ) { prev ->
+                    Surface(
+                        onClick = { onPlayRecentTrack(prev) },
+                        shape = style.controlShape,
+                        color = style.chipBackground,
+                        border = BorderStroke(1.dp, style.cardBorder),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Replay ${prev.title}",
+                                tint = Color(prev.sourceApp.brandColorArgb),
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = prev.title,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = style.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val sub = listOf(prev.artist, prev.sourceLabel)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" · ")
+                                if (sub.isNotBlank()) {
                                     Text(
-                                        text = event.title,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = style.textPrimary,
+                                        text = sub,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = style.textSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = timeStr,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = style.textSecondary,
-                                )
                             }
                         }
+                    }
+                }
+            }
+
+            // Upcoming Google Calendar Agenda when queue is empty
+            if (session.queueItems.isEmpty() && calendarEvents.isNotEmpty()) {
+                item(key = "hdr_schedule") {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "UP NEXT ON YOUR SCHEDULE",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = style.textMuted,
+                        letterSpacing = 1.sp,
+                    )
+                }
+                items(calendarEvents.take(3), key = { ev -> "cal_${ev.id}_${ev.startMillis}" }) { event ->
+                    val timeStr = if (event.isAllDay) {
+                        "All day"
+                    } else {
+                        Instant.ofEpochMilli(event.startMillis)
+                            .atZone(ZoneId.systemDefault())
+                            .format(timeFormatter)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(style.chipBackground, style.controlShape)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .background(
+                                        if (event.colorArgb != 0) Color(event.colorArgb) else style.accent,
+                                        shape = style.pillShape,
+                                    ),
+                            )
+                            Text(
+                                text = event.title,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = style.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = timeStr,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = style.textSecondary,
+                        )
                     }
                 }
             }

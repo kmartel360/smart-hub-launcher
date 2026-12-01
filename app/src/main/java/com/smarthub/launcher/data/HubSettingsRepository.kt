@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.smarthub.launcher.data.model.DefaultMusicService
 import com.smarthub.launcher.data.model.HubSettings
 import com.smarthub.launcher.data.model.HubThemePreset
 import com.smarthub.launcher.data.model.SurfaceStyle
@@ -22,6 +23,7 @@ class HubSettingsRepository(private val context: Context) {
     private object Keys {
         val THEME = stringPreferencesKey("theme_preset")
         val SURFACE_STYLE = stringPreferencesKey("surface_style")
+        val DEFAULT_MUSIC_SERVICE = stringPreferencesKey("default_music_service")
         val SHOW_WEATHER = booleanPreferencesKey("show_weather_widget")
         val SHOW_CALENDAR = booleanPreferencesKey("show_calendar_widget")
         val SHOW_TASKS = booleanPreferencesKey("show_tasks_widget")
@@ -46,6 +48,10 @@ class HubSettingsRepository(private val context: Context) {
             SurfaceStyle.entries.firstOrNull { it.name == name }
         } ?: SurfaceStyle.FLAT_SQUARE
 
+        val defaultMusic = prefs[Keys.DEFAULT_MUSIC_SERVICE]?.let { name ->
+            DefaultMusicService.entries.firstOrNull { it.name == name }
+        } ?: DefaultMusicService.SPOTIFY
+
         val timeOverride = when (prefs[Keys.TIME_FORMAT_MODE] ?: 0) {
             1 -> false
             2 -> true
@@ -55,6 +61,7 @@ class HubSettingsRepository(private val context: Context) {
         HubSettings(
             theme = theme,
             surfaceStyle = surface,
+            defaultMusicService = defaultMusic,
             showWeatherWidget = prefs[Keys.SHOW_WEATHER] ?: true,
             showCalendarWidget = prefs[Keys.SHOW_CALENDAR] ?: true,
             showTasksWidget = prefs[Keys.SHOW_TASKS] ?: true,
@@ -77,6 +84,10 @@ class HubSettingsRepository(private val context: Context) {
 
     suspend fun setSurfaceStyle(style: SurfaceStyle) {
         context.hubSettingsStore.edit { it[Keys.SURFACE_STYLE] = style.name }
+    }
+
+    suspend fun setDefaultMusicService(service: DefaultMusicService) {
+        context.hubSettingsStore.edit { it[Keys.DEFAULT_MUSIC_SERVICE] = service.name }
     }
 
     suspend fun setShowWeather(show: Boolean) {

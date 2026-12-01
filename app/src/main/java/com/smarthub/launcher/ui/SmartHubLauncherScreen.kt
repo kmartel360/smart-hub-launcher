@@ -141,6 +141,13 @@ fun SmartHubLauncherScreen(
         wasPlaying = isMusicPlaying
     }
 
+    // Navigate directly to Music page when Gemini executes "show lyrics" / "show up next"
+    LaunchedEffect(state.requestedMusicPageTick) {
+        if (state.requestedMusicPageTick > 0 && musicPageIndex >= 0 && pagerState.currentPage != musicPageIndex) {
+            pagerState.animateScrollToPage(musicPageIndex)
+        }
+    }
+
     // Track last user interaction for optional in-app auto-idle Ambient Mode
     var lastInteractionMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val idleTimeoutSec = state.glance.settings.ambientIdleTimeoutSeconds
@@ -235,9 +242,16 @@ fun SmartHubLauncherScreen(
             },
             onLaunchSpotify = viewModel::launchSpotify,
             onLaunchYouTubeMusic = viewModel::launchYouTubeMusic,
+            onSelectDefaultMusicService = viewModel::setDefaultMusicService,
+            onContinueSpotifyOnTablet = viewModel::continueSpotifyOnTablet,
+            onRefreshSpotifyConnect = viewModel::refreshSpotifyConnect,
+            onResumeDefaultMusic = viewModel::resumeDefaultMusic,
+            onPlayQuickMusicQuery = viewModel::playQueryOnDefaultMusic,
+            onPlayRecentTrack = viewModel::playLocalHistoryTrack,
             onGrantNotificationAccess = {
                 notificationAccessLauncher.launch(viewModel.createNotificationAccessIntent())
             },
+            onOpenOwnAppInfo = viewModel::openOwnAppInfo,
             onToggleMusicLyrics = viewModel::toggleMusicLyrics,
             onSelectMusicUpNext = viewModel::selectMusicUpNext,
             onSelectMusicLyrics = viewModel::selectMusicLyrics,
@@ -451,6 +465,11 @@ fun SmartHubLauncherScreen(
                 onOpenNotificationAccessSettings = {
                     notificationAccessLauncher.launch(viewModel.createNotificationAccessIntent())
                 },
+                onSetDefaultMusicService = viewModel::setDefaultMusicService,
+                onSaveSpotifyClientId = viewModel::saveSpotifyClientId,
+                onBeginSpotifySignIn = viewModel::beginSpotifySignIn,
+                onRefreshSpotifyConnect = viewModel::refreshSpotifyConnect,
+                onDisconnectSpotify = viewModel::disconnectSpotify,
                 onSetDefaultHomeClick = {
                     homeRoleLauncher.launch(viewModel.createRequestHomeRoleIntent())
                 },

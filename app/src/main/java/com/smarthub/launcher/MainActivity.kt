@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
             ambientLightMonitor = app.ambientLightMonitor,
             mediaRepository = app.mediaRepository,
             lyricsRepository = app.lyricsRepository,
+            spotifyConnectRepository = app.spotifyConnectRepository,
             smartHomeRepository = app.smartHomeRepository,
             dashboardPagesRepository = app.dashboardPagesRepository,
             geminiAssistantRepository = app.geminiAssistantRepository,
@@ -58,6 +59,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleLaunchIntent(intent: Intent?) {
+        val dataUri = intent?.data
+        if (dataUri != null && dataUri.scheme == "smarthub" && dataUri.host == "spotify-callback") {
+            viewModel.handleSpotifyAuthCallback(dataUri)
+            intent.data = null
+            return
+        }
         if (intent?.getBooleanExtra(EXTRA_OPEN_DRAWER, false) == true) {
             viewModel.openDrawer()
             intent.removeExtra(EXTRA_OPEN_DRAWER)

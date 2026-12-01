@@ -79,11 +79,21 @@ data class MediaSessionInfo(
     }
 }
 
+data class LastPlayedLocalTrack(
+    val title: String,
+    val artist: String,
+    val sourceApp: MediaSourceApp,
+    val sourceLabel: String,
+    val playedAtMillis: Long,
+)
+
 data class MediaPlaybackState(
     val hasNotificationAccess: Boolean = false,
     val sessions: List<MediaSessionInfo> = emptyList(),
     val selectedIndex: Int = 0,
     val mediaVolumePercent: Int = 50,
+    val lastLocalTrack: LastPlayedLocalTrack? = null,
+    val recentLocalTracks: List<LastPlayedLocalTrack> = emptyList(),
 ) {
     val activeSession: MediaSessionInfo?
         get() = sessions.getOrNull(selectedIndex.coerceIn(0, (sessions.size - 1).coerceAtLeast(0)))

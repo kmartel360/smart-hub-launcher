@@ -13,9 +13,24 @@ enum class SurfaceStyle(val displayName: String) {
     ROUNDED_GLASS("Rounded Glass"),
 }
 
+enum class DefaultMusicService(
+    val displayName: String,
+    val sourceApp: MediaSourceApp,
+) {
+    SPOTIFY("Spotify", MediaSourceApp.SPOTIFY),
+    YOUTUBE_MUSIC("YouTube Music", MediaSourceApp.YOUTUBE_MUSIC);
+
+    val packageName: String
+        get() = sourceApp.packageName
+
+    val brandColorArgb: Long
+        get() = sourceApp.brandColorArgb
+}
+
 data class HubSettings(
     val theme: HubThemePreset = HubThemePreset.PURE_BLACK,
     val surfaceStyle: SurfaceStyle = SurfaceStyle.FLAT_SQUARE,
+    val defaultMusicService: DefaultMusicService = DefaultMusicService.SPOTIFY,
     val showWeatherWidget: Boolean = true,
     val showCalendarWidget: Boolean = true,
     val showTasksWidget: Boolean = true,

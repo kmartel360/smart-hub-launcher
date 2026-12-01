@@ -502,7 +502,7 @@ private fun TransportButton(
 }
 
 @Composable
-private fun VolumeBarRow(
+internal fun VolumeBarRow(
     volumePercent: Int,
     style: HubVisualStyle,
     onVolumeChange: (Int) -> Unit,
