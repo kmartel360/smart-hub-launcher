@@ -40,14 +40,13 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -93,69 +92,57 @@ fun PersistentGeminiBottomBar(
     modifier: Modifier = Modifier,
 ) {
     val isNightDim = style.effectiveTheme == HubThemePreset.NIGHT_DIM
-    val geminiGradient = if (isNightDim) {
-        Brush.horizontalGradient(listOf(style.textPrimary, style.textSecondary))
-    } else {
-        Brush.horizontalGradient(listOf(Color(0xFF4285F4), Color(0xFF9B72CB), Color(0xFFD96570)))
-    }
 
     val barModifier = if (embeddedInColumn) {
-        // Parent column already applies 24dp horizontal safe-drawing padding; reserve 128dp on left for the 114dp Apps button + 14dp gap
+        // Parent column already applies 24dp horizontal safe-drawing padding; reserve 120dp on left for the 104dp Apps button + 16dp gap
         modifier
             .fillMaxWidth()
-            .padding(start = 128.dp)
+            .padding(start = 120.dp)
     } else {
         modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(start = 152.dp, end = 24.dp, bottom = 16.dp)
+            .padding(start = 144.dp, end = 24.dp, bottom = 16.dp)
     }
 
     Row(
-        modifier = barModifier,
+        modifier = barModifier.height(44.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Center Gemini Assistant Bar (46dp baseline aligned with Apps button & Page Switcher)
+        // Minimal unified Ask Gemini bar (matches Flat Square or Rounded Glass surface style cleanly)
         Surface(
             onClick = onOpenGeminiOverlay,
-            shape = style.pillShape,
-            color = if (subtleMode) style.cardBackground.copy(alpha = 0.78f) else style.cardElevated,
-            border = BorderStroke(
-                width = 1.dp,
-                brush = if (subtleMode || isNightDim) {
-                    Brush.horizontalGradient(listOf(style.cardBorder, style.cardBorder))
-                } else {
-                    geminiGradient
-                },
-            ),
+            shape = style.controlShape,
+            color = if (subtleMode) style.cardBackground.copy(alpha = 0.72f) else style.cardBackground,
+            border = BorderStroke(1.dp, style.cardBorder),
             modifier = Modifier
                 .weight(1f)
-                .widthIn(max = 520.dp)
-                .height(46.dp),
+                .widthIn(max = 420.dp)
+                .height(44.dp),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp),
+                    .padding(start = 14.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = "Gemini",
                         tint = if (isNightDim) style.textPrimary else Color(0xFF8AB4F8),
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(16.dp),
                     )
                     if (!activeWakePhrase.isNullOrBlank()) {
                         Box(
                             modifier = Modifier
-                                .size(7.dp)
+                                .size(6.dp)
                                 .background(Color(0xFF1DB954), shape = style.pillShape),
                         )
                     }
@@ -163,102 +150,72 @@ fun PersistentGeminiBottomBar(
                         text = if (!activeWakePhrase.isNullOrBlank()) {
                             "Say \"$activeWakePhrase\" or ask Gemini..."
                         } else {
-                            "Ask Gemini anything..."
+                            "Ask Gemini..."
                         },
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = style.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
 
-                // Direct Hands-Free Mic Trigger inside Gemini Bar
-                Surface(
+                // Clean borderless Mic Trigger inside Gemini Bar
+                IconButton(
                     onClick = onStartVoiceMic,
-                    shape = style.pillShape,
-                    color = style.chipBackground,
+                    modifier = Modifier.size(34.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Mic,
                         contentDescription = "Speak to Gemini",
-                        tint = if (isNightDim) style.textPrimary else style.accent,
-                        modifier = Modifier
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                            .size(18.dp),
+                        tint = if (isNightDim) style.textPrimary else style.textSecondary,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(20.dp))
 
-        // Right-aligned Dynamic Page Switcher (46dp baseline match)
-        Surface(
-            shape = style.controlShape,
-            color = if (subtleMode) style.cardBackground.copy(alpha = 0.72f) else style.cardElevated,
-            border = BorderStroke(1.dp, style.cardBorder),
-            modifier = Modifier.height(46.dp),
-        ) {
-            Row(
-                modifier = Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .padding(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                pageLabels.forEachIndexed { index, rawLabel ->
-                    val display = if (rawLabel.equals("Music", ignoreCase = true) && isMusicPlaying) {
-                        "Playing"
-                    } else {
-                        rawLabel
-                    }
-                    val icon = when {
-                        rawLabel.equals("Music", ignoreCase = true) || rawLabel.equals("Playing", ignoreCase = true) ->
-                            Icons.Rounded.MusicNote
-                        else -> Icons.Rounded.Home
-                    }
-                    PagePill(
-                        icon = icon,
-                        label = display,
-                        selected = currentPage == index,
-                        style = style,
-                        onClick = { onSelectPage(index) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PagePill(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    selected: Boolean,
-    style: HubVisualStyle,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        shape = style.controlShape,
-        color = if (selected) style.accent else Color.Transparent,
-    ) {
+        // Right-aligned Minimal Editorial Page Switcher (clean underline tabs, no bulky box)
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .height(44.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (selected) Color.Black else style.textSecondary,
-                modifier = Modifier.size(15.dp),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (selected) Color.Black else style.textSecondary,
-            )
+            pageLabels.forEachIndexed { index, rawLabel ->
+                val display = if (rawLabel.equals("Music", ignoreCase = true) && isMusicPlaying) {
+                    "Playing"
+                } else {
+                    rawLabel
+                }
+                val selected = currentPage == index
+                Column(
+                    modifier = Modifier
+                        .clickable { onSelectPage(index) }
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = display,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                            letterSpacing = 0.4.sp,
+                        ),
+                        color = if (selected) style.textPrimary else style.textMuted,
+                        maxLines = 1,
+                    )
+                    Spacer(modifier = Modifier.height(5.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(if (selected) 20.dp else 0.dp)
+                            .height(2.dp)
+                            .background(if (selected) style.accent else Color.Transparent),
+                    )
+                }
+            }
         }
     }
 }

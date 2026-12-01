@@ -19,8 +19,8 @@ android {
         applicationId = "com.smarthub.launcher"
         minSdk = 35
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.9.1-ui-polish"
+        versionCode = 15
+        versionName = "0.9.2-home-redesign"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

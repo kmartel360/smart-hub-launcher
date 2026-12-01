@@ -245,7 +245,7 @@ fun QuickAppsCornerOverlay(
                 }
             }
 
-            // Bottom-Left Quick Access Trigger Button (exact 46dp baseline match with Gemini bar)
+            // Bottom-Left Quick Access Trigger Button (exact 44dp minimal dock rhythm)
             Surface(
                 onClick = onToggleMenu,
                 shape = style.controlShape,
@@ -254,18 +254,18 @@ fun QuickAppsCornerOverlay(
                 } else if (subtleTrigger) {
                     style.cardBackground.copy(alpha = 0.72f)
                 } else {
-                    style.cardElevated
+                    style.cardBackground
                 },
                 border = BorderStroke(
                     width = 1.dp,
                     color = if (isMenuOpen) style.accent else style.cardBorder,
                 ),
                 modifier = Modifier
-                    .height(46.dp)
-                    .width(114.dp),
+                    .height(44.dp)
+                    .width(104.dp),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 ) {

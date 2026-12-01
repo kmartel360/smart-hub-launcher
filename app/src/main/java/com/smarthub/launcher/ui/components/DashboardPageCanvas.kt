@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -232,28 +233,29 @@ fun DashboardPageCanvas(
         return
     }
 
-    // Case 4: Classic Mockup Split — Frameless Left Hero Clock + Clean Right Glance Stack
+    // Case 4: Classic Mockup Split — Centered Left-Pane Hero Clock + Framed Right Glance Stack
     if (HubWidgetType.CLOCK_HERO in widgets && widgets.size >= 2) {
         val companions = widgets.filterNot { it == HubWidgetType.CLOCK_HERO }
         Row(
             modifier = modifier
                 .fillMaxSize()
-                .padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(32.dp),
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(28.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Left: Frameless Hero Clock directly on canvas (exact mockup aesthetic!)
+            // Left Pane (54%): Giant Frameless Clock centered horizontally & vertically inside the left half
             FramelessHeroClock(
                 status = status,
                 glance = glance,
                 style = style,
-                centered = false,
+                centered = true,
+                soloFullscreen = false,
                 modifier = Modifier
-                    .weight(0.50f)
+                    .weight(0.54f)
                     .fillMaxHeight(),
             )
 
-            // Right: Clean, consistent, scrollable vertical card stack (never squishes or jumps to 2x2)
+            // Right Pane (46%): Clean, consistent, framed scrollable card stack
             val orderedCompanions = companions.sortedBy { widget ->
                 when (widget) {
                     HubWidgetType.WEATHER -> 0
@@ -263,24 +265,31 @@ fun DashboardPageCanvas(
                     else -> 4
                 }
             }
-            Column(
+            Box(
                 modifier = Modifier
-                    .weight(0.50f)
-                    .fillMaxHeight()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+                    .weight(0.46f)
+                    .fillMaxHeight(),
+                contentAlignment = Alignment.Center,
             ) {
-                orderedCompanions.forEach { widgetType ->
-                    RenderSingleWidget(
-                        type = widgetType,
-                        status = status,
-                        glance = glance,
-                        showMusicLyrics = showMusicLyrics,
-                        compact = orderedCompanions.size >= 2,
-                        style = style,
-                        actions = actions,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+                ) {
+                    orderedCompanions.forEach { widgetType ->
+                        RenderSingleWidget(
+                            type = widgetType,
+                            status = status,
+                            glance = glance,
+                            showMusicLyrics = showMusicLyrics,
+                            compact = orderedCompanions.size >= 2,
+                            style = style,
+                            actions = actions,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }
@@ -340,6 +349,7 @@ private fun FramelessHeroClock(
     glance: GlanceDataState,
     style: HubVisualStyle,
     centered: Boolean,
+    soloFullscreen: Boolean = centered,
     modifier: Modifier = Modifier,
 ) {
     val (timeText, amPmText) = status.displayTime(glance.settings.use24HourOverride)
@@ -353,10 +363,10 @@ private fun FramelessHeroClock(
             Text(
                 text = timeText.ifEmpty { "--:--" },
                 style = MaterialTheme.typography.displayLarge.copy(
-                    fontSize = if (centered) 136.sp else 108.sp,
-                    lineHeight = if (centered) 140.sp else 112.sp,
-                    fontWeight = if (centered) FontWeight.ExtraLight else FontWeight.Light,
-                    letterSpacing = if (centered) (-4).sp else (-3).sp,
+                    fontSize = if (soloFullscreen) 142.sp else 116.sp,
+                    lineHeight = if (soloFullscreen) 146.sp else 120.sp,
+                    fontWeight = if (soloFullscreen) FontWeight.ExtraLight else FontWeight.Light,
+                    letterSpacing = if (soloFullscreen) (-4).sp else (-3).sp,
                 ),
                 color = style.textPrimary,
             )
@@ -365,11 +375,11 @@ private fun FramelessHeroClock(
                 Text(
                     text = amPmText,
                     style = MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = if (centered) 34.sp else 26.sp,
+                        fontSize = if (soloFullscreen) 34.sp else 26.sp,
                         fontWeight = FontWeight.Light,
                     ),
                     color = style.textSecondary,
-                    modifier = Modifier.padding(bottom = if (centered) 20.dp else 16.dp),
+                    modifier = Modifier.padding(bottom = if (soloFullscreen) 22.dp else 18.dp),
                 )
             }
         }
@@ -379,7 +389,7 @@ private fun FramelessHeroClock(
         Text(
             text = status.dateText,
             style = MaterialTheme.typography.headlineMedium.copy(
-                fontSize = if (centered) 28.sp else 24.sp,
+                fontSize = if (soloFullscreen) 28.sp else 23.sp,
                 fontWeight = FontWeight.Normal,
             ),
             color = style.textSecondary,
@@ -761,10 +771,11 @@ private fun CalendarWidgetCard(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(8.dp)
+                                        .width(3.dp)
+                                        .height(22.dp)
                                         .background(
                                             if (event.colorArgb != 0) Color(event.colorArgb) else style.accent,
-                                            shape = style.pillShape,
+                                            shape = style.controlShape,
                                         ),
                                 )
                                 Text(
