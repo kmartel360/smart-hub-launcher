@@ -30,8 +30,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -39,9 +44,12 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -60,8 +68,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -73,9 +83,20 @@ import com.smarthub.launcher.data.model.GeminiUiState
 import com.smarthub.launcher.data.model.HubThemePreset
 import com.smarthub.launcher.ui.theme.HubVisualStyle
 
+private val QuickGeminiSuggestions = listOf(
+    "How many tsp in a cup?",
+    "Recipe for chicken piccata",
+    "What's the latest news?",
+    "Show lyrics",
+    "Set a 10 minute timer",
+)
+
 /**
- * Persistent bottom Gemini bar + dynamic page switcher aligned cleanly beside the
- * bottom-left Quick Access Apps button across every screen.
+ * Unified, calm 44dp Smart Hub bottom dock:
+ * - Left gap aligns cleanly beside the 104dp Quick Access Apps button
+ * - Center Ask Gemini bar supports live streaming voice transcript, inline typing right in place,
+ *   and inline Stop Speaking without throwing a modal popup
+ * - Right editorial underline tab switcher (Home · Music · Smart Home)
  */
 @Composable
 fun PersistentGeminiBottomBar(
@@ -86,15 +107,29 @@ fun PersistentGeminiBottomBar(
     onSelectPage: (Int) -> Unit,
     onOpenGeminiOverlay: () -> Unit,
     onStartVoiceMic: () -> Unit,
+    gemini: GeminiUiState = GeminiUiState(),
+    isTyping: Boolean = false,
+    onCloseTyping: () -> Unit = {},
+    onSubmitQuery: (String) -> Unit = {},
+    onStopSpeaking: () -> Unit = {},
     pageLabels: List<String> = listOf("Home", if (isMusicPlaying) "Playing" else "Music"),
     activeWakePhrase: String? = null,
     embeddedInColumn: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val isNightDim = style.effectiveTheme == HubThemePreset.NIGHT_DIM
+    val textFieldState = rememberTextFieldState()
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(isTyping) {
+        if (isTyping) {
+            runCatching { focusRequester.requestFocus() }
+        } else {
+            textFieldState.clearText()
+        }
+    }
 
     val barModifier = if (embeddedInColumn) {
-        // Parent column already applies 24dp horizontal safe-drawing padding; reserve 120dp on left for the 104dp Apps button + 16dp gap
         modifier
             .fillMaxWidth()
             .padding(start = 120.dp)
@@ -105,115 +140,255 @@ fun PersistentGeminiBottomBar(
             .padding(start = 144.dp, end = 24.dp, bottom = 16.dp)
     }
 
-    Row(
-        modifier = barModifier.height(44.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+    Column(
+        modifier = barModifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Minimal unified Ask Gemini bar (matches Flat Square or Rounded Glass surface style cleanly)
-        Surface(
-            onClick = onOpenGeminiOverlay,
-            shape = style.controlShape,
-            color = if (subtleMode) style.cardBackground.copy(alpha = 0.72f) else style.cardBackground,
-            border = BorderStroke(1.dp, style.cardBorder),
-            modifier = Modifier
-                .weight(1f)
-                .widthIn(max = 420.dp)
-                .height(44.dp),
-        ) {
+        // Gentle quick-suggestion chips floating directly above the bottom bar while typing
+        if (isTyping && textFieldState.text.isBlank()) {
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 14.dp, end = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .horizontalScroll(rememberScrollState())
+                    .fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = "Gemini",
-                        tint = if (isNightDim) style.textPrimary else Color(0xFF8AB4F8),
-                        modifier = Modifier.size(16.dp),
-                    )
-                    if (!activeWakePhrase.isNullOrBlank()) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .background(Color(0xFF1DB954), shape = style.pillShape),
+                QuickGeminiSuggestions.forEach { suggestion ->
+                    Surface(
+                        onClick = { onSubmitQuery(suggestion) },
+                        shape = style.controlShape,
+                        color = style.cardBackground,
+                        border = BorderStroke(1.dp, style.cardBorder),
+                    ) {
+                        Text(
+                            text = suggestion,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = style.textSecondary,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                         )
                     }
-                    Text(
-                        text = if (!activeWakePhrase.isNullOrBlank()) {
-                            "Say \"$activeWakePhrase\" or ask Gemini..."
-                        } else {
-                            "Ask Gemini..."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = style.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                // Clean borderless Mic Trigger inside Gemini Bar
-                IconButton(
-                    onClick = onStartVoiceMic,
-                    modifier = Modifier.size(34.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Mic,
-                        contentDescription = "Speak to Gemini",
-                        tint = if (isNightDim) style.textPrimary else style.textSecondary,
-                        modifier = Modifier.size(18.dp),
-                    )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.width(20.dp))
-
-        // Right-aligned Minimal Editorial Page Switcher (clean underline tabs, no bulky box)
         Row(
             modifier = Modifier
-                .horizontalScroll(rememberScrollState())
+                .fillMaxWidth()
                 .height(44.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            pageLabels.forEachIndexed { index, rawLabel ->
-                val display = if (rawLabel.equals("Music", ignoreCase = true) && isMusicPlaying) {
-                    "Playing"
-                } else {
-                    rawLabel
-                }
-                val selected = currentPage == index
-                Column(
+            val isBarActive = gemini.isListening || isTyping
+            val borderColor = when {
+                gemini.isListening -> Color(0xFF8AB4F8)
+                isTyping -> style.cardBorderActive
+                else -> style.cardBorder
+            }
+
+            // Center Ask Gemini Bar (in-place voice transcript & typing — zero popup!)
+            Surface(
+                onClick = { if (!isTyping) onOpenGeminiOverlay() },
+                shape = style.controlShape,
+                color = if (subtleMode && !isBarActive) style.cardBackground.copy(alpha = 0.72f) else style.cardBackground,
+                border = BorderStroke(1.dp, borderColor),
+                modifier = Modifier
+                    .weight(1f)
+                    .widthIn(max = if (isTyping) 560.dp else 440.dp)
+                    .height(44.dp),
+            ) {
+                Row(
                     modifier = Modifier
-                        .clickable { onSelectPage(index) }
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        text = display,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                            letterSpacing = 0.4.sp,
-                        ),
-                        color = if (selected) style.textPrimary else style.textMuted,
-                        maxLines = 1,
-                    )
-                    Spacer(modifier = Modifier.height(5.dp))
-                    Box(
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "Gemini",
+                            tint = if (isNightDim) style.textPrimary else Color(0xFF8AB4F8),
+                            modifier = Modifier.size(16.dp),
+                        )
+
+                        if (isTyping) {
+                            BasicTextField(
+                                state = textFieldState,
+                                lineLimits = TextFieldLineLimits.SingleLine,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = style.textPrimary),
+                                cursorBrush = SolidColor(style.accent),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                onKeyboardAction = {
+                                    val q = textFieldState.text.toString().trim()
+                                    if (q.isNotEmpty()) {
+                                        textFieldState.clearText()
+                                        onSubmitQuery(q)
+                                    }
+                                },
+                                decorator = { inner ->
+                                    Box(contentAlignment = Alignment.CenterStart) {
+                                        if (textFieldState.text.isEmpty()) {
+                                            Text(
+                                                text = "Ask Gemini anything...",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = style.textMuted,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                        inner()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .focusRequester(focusRequester),
+                            )
+                        } else if (gemini.isListening) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .background(Color(0xFF8AB4F8), shape = style.pillShape),
+                            )
+                            Text(
+                                text = gemini.partialTranscript.ifBlank { "Listening..." },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = style.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        } else {
+                            if (!activeWakePhrase.isNullOrBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .background(Color(0xFF1DB954), shape = style.pillShape),
+                                )
+                            }
+                            Text(
+                                text = if (!activeWakePhrase.isNullOrBlank()) {
+                                    "Say \"$activeWakePhrase\" or ask Gemini..."
+                                } else {
+                                    "Ask Gemini..."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = style.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (gemini.isSpeaking) {
+                            IconButton(
+                                onClick = onStopSpeaking,
+                                modifier = Modifier.size(34.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Stop,
+                                    contentDescription = "Stop speaking",
+                                    tint = style.accentWarm,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+
+                        if (isTyping) {
+                            if (textFieldState.text.isNotBlank()) {
+                                IconButton(
+                                    onClick = {
+                                        val q = textFieldState.text.toString().trim()
+                                        textFieldState.clearText()
+                                        onSubmitQuery(q)
+                                    },
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                                        contentDescription = "Send",
+                                        tint = style.accent,
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = onCloseTyping,
+                                modifier = Modifier.size(34.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Close typing",
+                                    tint = style.textMuted,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = onStartVoiceMic,
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (gemini.isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                                contentDescription = if (gemini.isListening) "Stop listening" else "Speak to Gemini",
+                                tint = when {
+                                    gemini.isListening -> Color(0xFF8AB4F8)
+                                    isNightDim -> style.textPrimary
+                                    else -> style.textSecondary
+                                },
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.width(20.dp))
+
+            // Right-aligned Minimal Editorial Page Switcher (clean underline tabs, no bulky box)
+            Row(
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .height(44.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                pageLabels.forEachIndexed { index, rawLabel ->
+                    val display = if (rawLabel.equals("Music", ignoreCase = true) && isMusicPlaying) {
+                        "Playing"
+                    } else {
+                        rawLabel
+                    }
+                    val selected = currentPage == index
+                    Column(
                         modifier = Modifier
-                            .width(if (selected) 20.dp else 0.dp)
-                            .height(2.dp)
-                            .background(if (selected) style.accent else Color.Transparent),
-                    )
+                            .clickable { onSelectPage(index) }
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = display,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                                letterSpacing = 0.4.sp,
+                            ),
+                            color = if (selected) style.textPrimary else style.textMuted,
+                            maxLines = 1,
+                        )
+                        Spacer(modifier = Modifier.height(5.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(if (selected) 20.dp else 0.dp)
+                                .height(2.dp)
+                                .background(if (selected) style.accent else Color.Transparent),
+                        )
+                    }
                 }
             }
         }
@@ -221,14 +396,290 @@ fun PersistentGeminiBottomBar(
 }
 
 /**
- * Lenovo Smart Display–style Gemini Assistant Overlay:
- * - Real-time voice input (live partial transcript) + spoken vocal feedback (TTS) + readable text cards
- * - Powered by Gemini 4 Hydrogen (`v1` Interactions API) with Google Search grounding (news/facts)
- *   and live Smart Hub function calling (music, volume, timers, smart home, tasks, calendar, apps)
+ * Native Smart-Display Inline Answer Card (Nest Hub / Lenovo Smart Display aesthetic).
+ * Renders seamlessly inside the Home right-hand pane beside your centered clock, or rises
+ * cleanly above the bottom bar on Music / Smart Home / Ambient — zero modal popup box!
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun GeminiAssistantOverlay(
+fun InlineGeminiAnswerCard(
+    gemini: GeminiUiState,
+    isPinned: Boolean,
+    style: HubVisualStyle,
+    onStopSpeaking: () -> Unit,
+    onTogglePin: () -> Unit,
+    onExpandFullCanvas: () -> Unit,
+    onOpenSettingsForApiKey: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val lastUser = gemini.messages.lastOrNull { it.isUser }
+    val lastAssistant = gemini.messages.lastOrNull { !it.isUser }
+    val isShortAnswer = (lastAssistant?.text?.length ?: 0) in 1..150
+
+    Surface(
+        shape = style.cardShape,
+        color = style.cardBackground,
+        border = BorderStroke(1.dp, style.cardBorderActive),
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Minimal Header Strip
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = Color(0xFF8AB4F8),
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = when {
+                            gemini.isListening -> "LISTENING"
+                            gemini.isThinking -> "GEMINI · THINKING"
+                            gemini.isSpeaking -> "GEMINI · SPEAKING"
+                            else -> "GEMINI"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = style.textMuted,
+                        letterSpacing = 1.1.sp,
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (gemini.isSpeaking) {
+                        Surface(
+                            onClick = onStopSpeaking,
+                            shape = style.controlShape,
+                            color = style.accentWarm.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, style.accentWarm.copy(alpha = 0.5f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Rounded.Stop, null, tint = style.accentWarm, modifier = Modifier.size(13.dp))
+                                Text("Stop", style = MaterialTheme.typography.labelSmall, color = style.accentWarm)
+                            }
+                        }
+                    }
+
+                    IconButton(onClick = onTogglePin, modifier = Modifier.size(30.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.PushPin,
+                            contentDescription = if (isPinned) "Unpin answer" else "Pin answer on screen",
+                            tint = if (isPinned) style.accent else style.textMuted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+
+                    if (gemini.messages.isNotEmpty()) {
+                        IconButton(onClick = onExpandFullCanvas, modifier = Modifier.size(30.dp)) {
+                            Icon(
+                                imageVector = Icons.Rounded.OpenInFull,
+                                contentDescription = "Expand full view",
+                                tint = style.textSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Dismiss",
+                            tint = style.textSecondary,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                }
+            }
+
+            // Question Eyebrow
+            val promptText = when {
+                gemini.isListening -> gemini.partialTranscript.ifBlank { "Speak now..." }
+                lastUser != null -> "\"${lastUser.text}\""
+                else -> null
+            }
+            if (!promptText.isNullOrBlank()) {
+                Text(
+                    text = promptText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = style.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            // Live Thinking / Answer / Error Body
+            when {
+                gemini.isThinking -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = Color(0xFF8AB4F8),
+                        )
+                        Text(
+                            text = "Thinking...",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = style.textPrimary,
+                        )
+                    }
+                }
+
+                !gemini.errorMessage.isNullOrBlank() -> {
+                    Text(
+                        text = gemini.errorMessage,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = style.accentWarm,
+                    )
+                    if (gemini.config.apiKey.isBlank()) {
+                        Surface(
+                            onClick = onOpenSettingsForApiKey,
+                            shape = style.controlShape,
+                            color = style.accent.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, style.cardBorderActive),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Rounded.Key, null, tint = style.accent, modifier = Modifier.size(15.dp))
+                                Text("Add Free Gemini Key", style = MaterialTheme.typography.labelMedium, color = style.accent)
+                            }
+                        }
+                    }
+                }
+
+                lastAssistant != null -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = lastAssistant.text,
+                            style = if (isShortAnswer) {
+                                MaterialTheme.typography.headlineSmall.copy(
+                                    fontSize = 22.sp,
+                                    lineHeight = 30.sp,
+                                    fontWeight = FontWeight.Light,
+                                )
+                            } else {
+                                MaterialTheme.typography.bodyLarge.copy(
+                                    lineHeight = 23.sp,
+                                )
+                            },
+                            color = style.textPrimary,
+                        )
+
+                        if (lastAssistant.toolBadges.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                lastAssistant.toolBadges.forEach { badge ->
+                                    Surface(
+                                        shape = style.controlShape,
+                                        color = style.accent.copy(alpha = 0.14f),
+                                        border = BorderStroke(1.dp, style.cardBorderActive),
+                                    ) {
+                                        Text(
+                                            text = badge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = style.accent,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (lastAssistant.citations.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                lastAssistant.citations.take(3).forEach { cite ->
+                                    Surface(
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Intent.ACTION_VIEW, Uri.parse(cite.url))
+                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                                )
+                                            }
+                                        },
+                                        shape = style.controlShape,
+                                        color = style.chipBackground,
+                                        border = BorderStroke(1.dp, style.cardBorder),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = style.textMuted, modifier = Modifier.size(11.dp))
+                                            Text(
+                                                text = cite.title,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = style.textSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Hint when long answer (like a recipe) can expand edge-to-edge
+                    if (!isShortAnswer) {
+                        Text(
+                            text = "Tap Expand (top right) for full-screen reading or Pin to keep while cooking",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = style.textMuted,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Full edge-to-edge native Smart Hub Gemini canvas (NO modal popup dialog!)
+ * Used when the user taps "Expand" on a long recipe, news briefing, or multi-turn conversation.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun GeminiFullCanvasScreen(
     gemini: GeminiUiState,
     style: HubVisualStyle,
     onSubmitQuery: (String) -> Unit,
@@ -236,6 +687,7 @@ fun GeminiAssistantOverlay(
     onToggleSpeakResponses: (Boolean) -> Unit,
     onStopSpeaking: () -> Unit,
     onResetChat: () -> Unit,
+    onCollapseToInline: () -> Unit,
     onOpenSettingsForApiKey: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -253,372 +705,316 @@ fun GeminiAssistantOverlay(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.72f))
+            .background(style.backgroundBrush)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onDismiss,
+                onClick = {},
             )
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 32.dp, vertical = 22.dp),
-        contentAlignment = Alignment.BottomCenter,
+            .padding(start = 28.dp, end = 28.dp, top = 18.dp, bottom = 18.dp),
     ) {
-        Surface(
-            shape = style.cardShape,
-            color = style.cardElevated,
-            border = BorderStroke(1.dp, style.cardBorderActive),
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 820.dp)
-                .heightIn(max = 580.dp)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                ),
-        ) {
-            Column(modifier = Modifier.padding(22.dp)) {
-                // Header
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Native Top Header (matches StatusHeader calm tone)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = Color(0xFF8AB4F8),
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Column {
-                            Text(
-                                text = "Gemini Smart Hub",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = style.textPrimary,
-                            )
-                            Text(
-                                text = "${gemini.config.model.displayName} · Search & Hub Tools",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = style.textMuted,
-                            )
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (gemini.isSpeaking) {
-                            Surface(
-                                onClick = onStopSpeaking,
-                                shape = style.controlShape,
-                                color = style.accentWarm.copy(alpha = 0.18f),
-                                border = BorderStroke(1.dp, style.accentWarm),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Stop, null, tint = style.accentWarm, modifier = Modifier.size(15.dp))
-                                    Text("Stop", style = MaterialTheme.typography.labelMedium, color = style.accentWarm)
-                                }
-                            }
-                        }
-
-                        // Voice Reply Toggle
-                        Surface(
-                            onClick = { onToggleSpeakResponses(!gemini.config.speakResponses) },
-                            shape = style.controlShape,
-                            color = style.chipBackground,
-                            border = BorderStroke(1.dp, style.cardBorder),
-                        ) {
-                            Icon(
-                                imageVector = if (gemini.config.speakResponses) {
-                                    Icons.AutoMirrored.Rounded.VolumeUp
-                                } else {
-                                    Icons.AutoMirrored.Rounded.VolumeOff
-                                },
-                                contentDescription = "Toggle voice reply",
-                                tint = if (gemini.config.speakResponses) style.accent else style.textMuted,
-                                modifier = Modifier
-                                    .padding(8.dp)
-                                    .size(18.dp),
-                            )
-                        }
-
-                        if (gemini.messages.isNotEmpty()) {
-                            Surface(
-                                onClick = onResetChat,
-                                shape = style.controlShape,
-                                color = style.chipBackground,
-                                border = BorderStroke(1.dp, style.cardBorder),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteSweep,
-                                    contentDescription = "New conversation",
-                                    tint = style.textSecondary,
-                                    modifier = Modifier
-                                        .padding(8.dp)
-                                        .size(18.dp),
-                                )
-                            }
-                        }
-
-                        Surface(
-                            onClick = onDismiss,
-                            shape = style.controlShape,
-                            color = style.chipBackground,
-                            border = BorderStroke(1.dp, style.cardBorder),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Close Gemini",
-                                tint = style.textPrimary,
-                                modifier = Modifier
-                                    .padding(8.dp)
-                                    .size(18.dp),
-                            )
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = Color(0xFF8AB4F8),
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = "GEMINI · ${gemini.config.model.displayName.uppercase()}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = style.textSecondary,
+                        letterSpacing = 1.2.sp,
+                    )
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = style.cardBorder)
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // API Key Setup Prompt Banner if not yet configured
-                if (gemini.config.apiKey.isBlank()) {
-                    Surface(
-                        onClick = onOpenSettingsForApiKey,
-                        shape = style.controlShape,
-                        color = style.accent.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, style.cardBorderActive),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (gemini.isSpeaking) {
+                        Surface(
+                            onClick = onStopSpeaking,
+                            shape = style.controlShape,
+                            color = style.accentWarm.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, style.accentWarm),
                         ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(Icons.Rounded.Stop, null, tint = style.accentWarm, modifier = Modifier.size(15.dp))
+                                Text("Stop Speaking", style = MaterialTheme.typography.labelMedium, color = style.accentWarm)
+                            }
+                        }
+                    }
+
+                    Surface(
+                        onClick = { onToggleSpeakResponses(!gemini.config.speakResponses) },
+                        shape = style.controlShape,
+                        color = style.chipBackground,
+                        border = BorderStroke(1.dp, style.cardBorder),
+                    ) {
+                        Icon(
+                            imageVector = if (gemini.config.speakResponses) {
+                                Icons.AutoMirrored.Rounded.VolumeUp
+                            } else {
+                                Icons.AutoMirrored.Rounded.VolumeOff
+                            },
+                            contentDescription = "Toggle voice reply",
+                            tint = if (gemini.config.speakResponses) style.accent else style.textMuted,
+                            modifier = Modifier
+                                .padding(8.dp)
+                                .size(18.dp),
+                        )
+                    }
+
+                    if (gemini.messages.isNotEmpty()) {
+                        Surface(
+                            onClick = onResetChat,
+                            shape = style.controlShape,
+                            color = style.chipBackground,
+                            border = BorderStroke(1.dp, style.cardBorder),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteSweep,
+                                contentDescription = "Clear conversation",
+                                tint = style.textSecondary,
+                                modifier = Modifier
+                                    .padding(8.dp)
+                                    .size(18.dp),
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = onCollapseToInline,
+                        shape = style.controlShape,
+                        color = style.chipBackground,
+                        border = BorderStroke(1.dp, style.cardBorder),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloseFullscreen,
+                            contentDescription = "Return to side card beside clock",
+                            tint = style.textSecondary,
+                            modifier = Modifier
+                                .padding(8.dp)
+                                .size(18.dp),
+                        )
+                    }
+
+                    Surface(
+                        onClick = onDismiss,
+                        shape = style.controlShape,
+                        color = style.chipBackground,
+                        border = BorderStroke(1.dp, style.cardBorder),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Back to Home",
+                            tint = style.textPrimary,
+                            modifier = Modifier
+                                .padding(8.dp)
+                                .size(18.dp),
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = style.cardBorder)
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Centered Reading Column (great for recipes & multi-turn threads)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 860.dp)
+                        .fillMaxSize(),
+                ) {
+                    if (gemini.config.apiKey.isBlank()) {
+                        Surface(
+                            onClick = onOpenSettingsForApiKey,
+                            shape = style.controlShape,
+                            color = style.accent.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, style.cardBorderActive),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f),
                             ) {
                                 Icon(Icons.Rounded.Key, null, tint = style.accent, modifier = Modifier.size(18.dp))
                                 Text(
-                                    text = "Add your free Gemini API key in Settings for live answers, news & voice replies (local timers/music/home still work now).",
+                                    text = "Add your free Gemini API key in Settings for recipes, news, and conversational Q&A.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = style.textPrimary,
+                                    modifier = Modifier.weight(1f),
                                 )
                             }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text("Add Key", style = MaterialTheme.typography.labelLarge, color = style.accent)
                         }
+                        Spacer(modifier = Modifier.height(12.dp))
                     }
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
 
-                // Conversation History or Quick Starters
-                if (gemini.messages.isEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = "TRY ASKING BY VOICE OR TEXT",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = style.textMuted,
-                            letterSpacing = 1.sp,
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf(
-                                "How many teaspoons in a cup?",
-                                "What's the top news today?",
-                                "What's on my schedule today?",
-                                "Play chill acoustic on Spotify",
-                                "Set a 10 minute timer",
-                                "Turn off living room lights",
-                            ).forEach { prompt ->
-                                Surface(
-                                    onClick = { onSubmitQuery(prompt) },
-                                    shape = style.controlShape,
-                                    color = style.chipBackground,
-                                    border = BorderStroke(1.dp, style.cardBorder),
-                                ) {
-                                    Text(
-                                        text = prompt,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = style.textPrimary,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
                     LazyColumn(
                         state = listState,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(vertical = 4.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        contentPadding = PaddingValues(vertical = 4.dp),
                     ) {
                         items(gemini.messages, key = { it.id }) { msg ->
-                            GeminiMessageCard(
+                            FullCanvasMessageBlock(
                                 message = msg,
                                 style = style,
-                                onOpenCitation = { url ->
+                                onOpenUrl = { url ->
                                     runCatching {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                        context.startActivity(intent)
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
                                     }
                                 },
                             )
                         }
 
-                        if (gemini.isThinking) {
-                            item(key = "thinking_row") {
+                        if (gemini.isListening) {
+                            item(key = "full_listening") {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.padding(vertical = 6.dp),
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Mic, null, tint = Color(0xFF8AB4F8), modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = gemini.partialTranscript.ifBlank { "Listening..." },
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = style.textPrimary,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (gemini.isThinking) {
+                            item(key = "full_thinking") {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.padding(vertical = 8.dp),
                                 ) {
                                     CircularProgressIndicator(
-                                        color = style.accent,
-                                        strokeWidth = 2.dp,
                                         modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = Color(0xFF8AB4F8),
                                     )
-                                    Text(
-                                        text = "Thinking...",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = style.textSecondary,
-                                    )
+                                    Text("Thinking...", style = MaterialTheme.typography.bodyLarge, color = style.textSecondary)
                                 }
                             }
                         }
                     }
-                }
 
-                // Live Listening Bar or Error Message
-                if (gemini.isListening) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Surface(
-                        shape = style.controlShape,
-                        color = style.accent.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, style.accent),
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Bottom Follow-Up Input Bar
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        Surface(
+                            onClick = onToggleMic,
+                            shape = style.controlShape,
+                            color = if (gemini.isListening) Color(0xFF8AB4F8) else style.cardBackground,
+                            border = BorderStroke(
+                                1.dp,
+                                if (gemini.isListening) Color(0xFF8AB4F8) else style.cardBorder,
+                            ),
+                            modifier = Modifier.size(48.dp),
                         ) {
-                            Icon(Icons.Rounded.Mic, null, tint = style.accent, modifier = Modifier.size(18.dp))
-                            Text(
-                                text = gemini.partialTranscript.ifBlank { "Listening... speak now" },
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = style.textPrimary,
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (gemini.isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                                    contentDescription = "Speak follow-up",
+                                    tint = if (gemini.isListening) Color.Black else style.accent,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
-                    }
-                } else if (!gemini.errorMessage.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = gemini.errorMessage,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = style.accentWarm,
-                    )
-                }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = {
+                                Text(
+                                    text = "Ask a follow-up (e.g. \"Set a 12m timer\", \"Double for 6 people\")...",
+                                    color = style.textMuted,
+                                )
+                            },
+                            singleLine = true,
+                            shape = style.controlShape,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(
+                                onSend = {
+                                    if (query.isNotBlank()) {
+                                        val q = query
+                                        query = ""
+                                        onSubmitQuery(q)
+                                    }
+                                },
+                            ),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = style.cardBackground,
+                                unfocusedContainerColor = style.cardBackground,
+                                focusedBorderColor = style.cardBorderActive,
+                                unfocusedBorderColor = style.cardBorder,
+                                focusedTextColor = style.textPrimary,
+                                unfocusedTextColor = style.textPrimary,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        )
 
-                // Input Row: Text field + Big Mic Button + Send Button
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = {
-                            Text(
-                                text = "Ask a question, news, music, timer, or smart home...",
-                                color = style.textMuted,
-                            )
-                        },
-                        singleLine = true,
-                        shape = style.controlShape,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(
-                            onSend = {
+                        Surface(
+                            onClick = {
                                 if (query.isNotBlank()) {
-                                    onSubmitQuery(query)
+                                    val q = query
                                     query = ""
+                                    onSubmitQuery(q)
                                 }
                             },
-                        ),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = style.cardBackground,
-                            unfocusedContainerColor = style.cardBackground,
-                            focusedBorderColor = style.cardBorderActive,
-                            unfocusedBorderColor = style.cardBorder,
-                            focusedTextColor = style.textPrimary,
-                            unfocusedTextColor = style.textPrimary,
-                        ),
-                        modifier = Modifier.weight(1f),
-                    )
-
-                    Surface(
-                        onClick = onToggleMic,
-                        shape = style.controlShape,
-                        color = if (gemini.isListening) Color(0xFFEF4444) else style.chipBackground,
-                        border = BorderStroke(
-                            1.dp,
-                            if (gemini.isListening) Color(0xFFEF4444) else style.cardBorderActive,
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = if (gemini.isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                            contentDescription = if (gemini.isListening) "Stop listening" else "Speak to Gemini",
-                            tint = if (gemini.isListening) Color.White else style.accent,
-                            modifier = Modifier
-                                .padding(14.dp)
-                                .size(22.dp),
-                        )
-                    }
-
-                    Surface(
-                        onClick = {
-                            if (query.isNotBlank()) {
-                                onSubmitQuery(query)
-                                query = ""
+                            shape = style.controlShape,
+                            color = if (query.isNotBlank()) style.accent else style.cardBackground,
+                            border = BorderStroke(1.dp, if (query.isNotBlank()) style.accent else style.cardBorder),
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                                    contentDescription = "Send",
+                                    tint = if (query.isNotBlank()) Color.Black else style.textMuted,
+                                    modifier = Modifier.size(19.dp),
+                                )
                             }
-                        },
-                        shape = style.controlShape,
-                        color = style.accent,
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Send",
-                            tint = Color.Black,
-                            modifier = Modifier
-                                .padding(14.dp)
-                                .size(22.dp),
-                        )
+                        }
                     }
                 }
             }
@@ -628,41 +1024,35 @@ fun GeminiAssistantOverlay(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun GeminiMessageCard(
+private fun FullCanvasMessageBlock(
     message: GeminiMessage,
     style: HubVisualStyle,
-    onOpenCitation: (String) -> Unit,
+    onOpenUrl: (String) -> Unit,
 ) {
     if (message.isUser) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-        ) {
-            Surface(
-                shape = style.controlShape,
-                color = style.accent.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, style.cardBorderActive),
-                modifier = Modifier.widthIn(max = 560.dp),
-            ) {
-                Text(
-                    text = message.text,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = style.textPrimary,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                )
-            }
-        }
+        Text(
+            text = message.text,
+            style = MaterialTheme.typography.titleMedium,
+            color = style.textSecondary,
+            modifier = Modifier.padding(top = 6.dp),
+        )
     } else {
         Surface(
-            shape = style.controlShape,
+            shape = style.cardShape,
             color = style.cardBackground,
             border = BorderStroke(1.dp, style.cardBorder),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                Text(
+                    text = message.text,
+                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                    color = style.textPrimary,
+                )
+
                 if (message.toolBadges.isNotEmpty()) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -670,7 +1060,7 @@ private fun GeminiMessageCard(
                     ) {
                         message.toolBadges.forEach { badge ->
                             Surface(
-                                shape = style.pillShape,
+                                shape = style.controlShape,
                                 color = style.accent.copy(alpha = 0.14f),
                                 border = BorderStroke(1.dp, style.cardBorderActive),
                             ) {
@@ -678,53 +1068,37 @@ private fun GeminiMessageCard(
                                     text = badge,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = style.accent,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                 )
                             }
                         }
                     }
                 }
 
-                Text(
-                    text = message.text,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 18.sp,
-                        lineHeight = 26.sp,
-                        fontWeight = FontWeight.Normal,
-                    ),
-                    color = style.textPrimary,
-                )
-
                 if (message.citations.isNotEmpty()) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        message.citations.forEach { cite ->
+                        message.citations.take(4).forEach { cite ->
                             Surface(
-                                onClick = { onOpenCitation(cite.url) },
+                                onClick = { onOpenUrl(cite.url) },
                                 shape = style.controlShape,
                                 color = style.chipBackground,
                                 border = BorderStroke(1.dp, style.cardBorder),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
+                                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = style.textMuted, modifier = Modifier.size(12.dp))
                                     Text(
                                         text = cite.title,
                                         style = MaterialTheme.typography.labelMedium,
                                         color = style.textSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.widthIn(max = 180.dp),
-                                    )
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                        contentDescription = null,
-                                        tint = style.accent,
-                                        modifier = Modifier.size(12.dp),
                                     )
                                 }
                             }

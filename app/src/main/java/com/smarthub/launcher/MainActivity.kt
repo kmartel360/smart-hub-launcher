@@ -75,6 +75,10 @@ class MainActivity : ComponentActivity() {
             viewModel.openGeminiOverlay()
             intent.removeExtra(EXTRA_OPEN_GEMINI)
         }
+        if (intent?.getBooleanExtra(EXTRA_OPEN_MUSIC, false) == true) {
+            viewModel.requestMusicPage()
+            intent.removeExtra(EXTRA_OPEN_MUSIC)
+        }
     }
 
     override fun onResume() {
@@ -90,5 +94,6 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_DRAWER = "com.smarthub.launcher.EXTRA_OPEN_DRAWER"
         const val EXTRA_OPEN_GEMINI = "com.smarthub.launcher.EXTRA_OPEN_GEMINI"
+        const val EXTRA_OPEN_MUSIC = "com.smarthub.launcher.EXTRA_OPEN_MUSIC"
     }
 }

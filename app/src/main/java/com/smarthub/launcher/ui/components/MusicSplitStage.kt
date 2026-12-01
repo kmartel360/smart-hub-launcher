@@ -108,6 +108,7 @@ fun MusicSplitStage(
     onVolumeChange: (Int) -> Unit,
     onOpenActiveApp: () -> Unit,
     onPlayRecentTrack: (LastPlayedLocalTrack) -> Unit = {},
+    onOpenMusicSources: (() -> Unit)? = null,
     onReturnToClockView: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -186,6 +187,22 @@ fun MusicSplitStage(
                                     text = session.sourceLabel,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = style.textPrimary,
+                                )
+                            }
+                        }
+
+                        if (onOpenMusicSources != null) {
+                            Surface(
+                                onClick = onOpenMusicSources,
+                                shape = style.controlShape,
+                                color = style.chipBackground,
+                                border = BorderStroke(1.dp, style.cardBorder),
+                            ) {
+                                Text(
+                                    text = "Switch App",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = style.textSecondary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                 )
                             }
                         }

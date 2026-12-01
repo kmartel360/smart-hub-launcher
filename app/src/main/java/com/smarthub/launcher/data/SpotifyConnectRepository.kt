@@ -586,6 +586,78 @@ class SpotifyConnectRepository(private val context: Context) {
         }
     }
 
+    /**
+     * Searches Spotify Web API (`GET /v1/search`) and starts playback directly on this tablet via
+     * Spotify Connect WITHOUT ever leaving Smart Hub's front end!
+     */
+    suspend fun searchAndPlayOnTablet(
+        query: String,
+        onWakeLocalSpotify: (String?) -> Boolean,
+    ): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val cleanQuery = query.trim()
+        if (cleanQuery.isEmpty()) return@withContext false to "Empty music query"
+        val token = getValidAccessToken()
+            ?: return@withContext false to "Spotify Connect not signed in"
+
+        val encoded = URLEncoder.encode(cleanQuery, Charsets.UTF_8.name())
+        val (searchCode, searchBody) = apiRequest("GET", "/search?q=$encoded&type=track,artist,playlist&limit=1", token)
+        if (searchCode !in 200..299) {
+            return@withContext false to "Spotify search failed (HTTP $searchCode)"
+        }
+
+        val root = runCatching { JSONObject(searchBody) }.getOrNull()
+            ?: return@withContext false to "Invalid Spotify search response"
+
+        val firstTrack = root.optJSONObject("tracks")?.optJSONArray("items")?.optJSONObject(0)
+        val firstArtist = root.optJSONObject("artists")?.optJSONArray("items")?.optJSONObject(0)
+        val firstPlaylist = root.optJSONObject("playlists")?.optJSONArray("items")?.optJSONObject(0)
+
+        val chosenTrackUri = firstTrack?.optString("uri")?.takeIf { it.isNotBlank() }
+        val chosenContextUri = firstPlaylist?.optString("uri")?.takeIf { it.isNotBlank() }
+            ?: firstArtist?.optString("uri")?.takeIf { it.isNotBlank() }
+        val chosenLabel = firstTrack?.optString("name")?.takeIf { it.isNotBlank() }
+            ?: firstArtist?.optString("name")?.takeIf { it.isNotBlank() }
+            ?: cleanQuery
+
+        if (chosenTrackUri == null && chosenContextUri == null) {
+            return@withContext false to "No Spotify match for \"$cleanQuery\""
+        }
+
+        val devices = fetchDevicesNow(token)
+        var tabletDevice = SpotifyConnectProtocol.findTabletDevice(devices)
+        if (tabletDevice == null) {
+            // Wake Spotify briefly if this tablet hasn't registered as a Connect target yet
+            val woke = withContext(Dispatchers.Main) { onWakeLocalSpotify(chosenTrackUri ?: chosenContextUri) }
+            if (!woke) return@withContext false to "Spotify app is not installed"
+            repeat(2) {
+                delay(1_100L)
+                tabletDevice = SpotifyConnectProtocol.findTabletDevice(fetchDevicesNow(token))
+                if (tabletDevice != null) return@repeat
+            }
+        }
+
+        val resolved = tabletDevice
+        if (resolved == null) {
+            return@withContext true to "Playing \"$chosenLabel\" on Spotify"
+        }
+
+        val payload = JSONObject()
+        if (chosenTrackUri != null) {
+            payload.put("uris", JSONArray().put(chosenTrackUri))
+        } else if (chosenContextUri != null) {
+            payload.put("context_uri", chosenContextUri)
+        }
+        val encodedId = URLEncoder.encode(resolved.id, Charsets.UTF_8.name())
+        val (playCode, _) = apiRequest("PUT", "/me/player/play?device_id=$encodedId", token, payload.toString())
+        if (playCode in 200..299) {
+            delay(400L)
+            refreshRemoteState()
+            true to "Playing \"$chosenLabel\" on ${resolved.name}"
+        } else {
+            false to "Spotify playback returned HTTP $playCode"
+        }
+    }
+
     private suspend fun fetchDevicesNow(token: String): List<SpotifyConnectDevice> {
         val (code, body) = apiRequest("GET", "/me/player/devices", token)
         return if (code == 200) SpotifyConnectProtocol.parseDevices(body) else emptyList()

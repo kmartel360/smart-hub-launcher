@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -52,7 +53,8 @@ import com.smarthub.launcher.ui.components.AppActionDialog
 import com.smarthub.launcher.ui.components.AppDrawerSheet
 import com.smarthub.launcher.ui.components.DashboardActions
 import com.smarthub.launcher.ui.components.DashboardPageCanvas
-import com.smarthub.launcher.ui.components.GeminiAssistantOverlay
+import com.smarthub.launcher.ui.components.GeminiFullCanvasScreen
+import com.smarthub.launcher.ui.components.InlineGeminiAnswerCard
 import com.smarthub.launcher.ui.components.PageCustomizerDialog
 import com.smarthub.launcher.ui.components.PersistentGeminiBottomBar
 import com.smarthub.launcher.ui.components.QuickAppsCornerOverlay
@@ -184,9 +186,43 @@ fun SmartHubLauncherScreen(
     val activeCornerStyle = if (state.isAmbientModeOpen) ambientStyle else homeStyle
     val currentPageObj = pages.getOrNull(pagerState.currentPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0)))
 
+    val geminiState = state.glance.gemini
+    val hasInlineGeminiContent = state.geminiDisplayMode == GeminiDisplayMode.INLINE &&
+        (geminiState.isThinking || geminiState.isSpeaking || !geminiState.errorMessage.isNullOrBlank() || geminiState.messages.isNotEmpty())
+    val currentPageSupportsPaneGemini = !state.isAmbientModeOpen &&
+        currentPageObj != null &&
+        HubWidgetType.CLOCK_HERO in currentPageObj.widgets &&
+        HubWidgetType.SMART_HOME_TILES !in currentPageObj.widgets &&
+        HubWidgetType.MUSIC_LYRICS_STAGE !in currentPageObj.widgets
+
+    // Gentle 14s auto-dismiss of unpinned inline Gemini answers after speaking finishes
+    LaunchedEffect(
+        state.geminiDisplayMode,
+        state.isGeminiPinned,
+        state.isGeminiTyping,
+        geminiState.isListening,
+        geminiState.isThinking,
+        geminiState.isSpeaking,
+        geminiState.messages.size,
+    ) {
+        val shouldAutoHide = state.geminiDisplayMode == GeminiDisplayMode.INLINE &&
+            !state.isGeminiPinned &&
+            !state.isGeminiTyping &&
+            !geminiState.isListening &&
+            !geminiState.isThinking &&
+            !geminiState.isSpeaking &&
+            (geminiState.messages.isNotEmpty() || !geminiState.errorMessage.isNullOrBlank())
+        if (shouldAutoHide) {
+            delay(14_000L)
+            viewModel.closeGeminiOverlay()
+        }
+    }
+
     val hasActiveOverlay = state.selectedApp != null ||
         state.editingPageId != null ||
         state.isGeminiOverlayOpen ||
+        state.isGeminiTyping ||
+        hasInlineGeminiContent ||
         state.isQuickAppsPickerOpen ||
         state.isQuickAppsMenuOpen ||
         state.isSettingsOpen ||
@@ -198,6 +234,8 @@ fun SmartHubLauncherScreen(
             state.selectedApp != null -> viewModel.dismissAppActions()
             state.editingPageId != null -> viewModel.closePageCustomizer()
             state.isGeminiOverlayOpen -> viewModel.closeGeminiOverlay()
+            state.isGeminiTyping -> viewModel.closeGeminiTyping()
+            hasInlineGeminiContent -> viewModel.closeGeminiOverlay()
             state.isQuickAppsPickerOpen -> viewModel.closeQuickAppsPicker()
             state.isQuickAppsMenuOpen -> viewModel.closeQuickAppsMenu()
             state.isSettingsOpen -> viewModel.closeSettings()
@@ -261,6 +299,12 @@ fun SmartHubLauncherScreen(
             onAdjustSmartClimate = viewModel::adjustSmartClimate,
             onRefreshSmartHome = viewModel::refreshSmartHome,
             onOpenGoogleHomeApp = viewModel::openGoogleHomeApp,
+            onStopGeminiSpeaking = viewModel::stopGeminiSpeaking,
+            onToggleGeminiPin = viewModel::toggleGeminiPinned,
+            onExpandGeminiFullCanvas = viewModel::expandGeminiFullCanvas,
+            onDismissGeminiInline = viewModel::closeGeminiOverlay,
+            onOpenMusicSources = viewModel::openMusicSources,
+            onReturnToActiveMusicSession = viewModel::returnToActiveMusicSession,
         )
     }
 
@@ -370,6 +414,9 @@ fun SmartHubLauncherScreen(
                     quickAppCount = state.dockApps.size,
                     style = homeStyle,
                     actions = dashboardActions,
+                    showInlineGeminiInPane = hasInlineGeminiContent && pageIdx == pagerState.currentPage,
+                    isGeminiPinned = state.isGeminiPinned,
+                    showMusicSourcesDashboard = state.showMusicSourcesDashboard,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -381,14 +428,19 @@ fun SmartHubLauncherScreen(
                 isMusicPlaying = isMusicPlaying,
                 style = homeStyle,
                 subtleMode = false,
+                gemini = state.glance.gemini,
+                isTyping = state.isGeminiTyping,
                 pageLabels = pages.map { it.title },
                 activeWakePhrase = state.glance.wakeWord.takeIf { it.isListening }?.wakePhrase,
                 embeddedInColumn = true,
                 onSelectPage = { target ->
                     coroutineScope.launch { pagerState.animateScrollToPage(target) }
                 },
-                onOpenGeminiOverlay = viewModel::openGeminiOverlay,
+                onOpenGeminiOverlay = viewModel::openGeminiTyping,
+                onCloseTyping = viewModel::closeGeminiTyping,
+                onSubmitQuery = viewModel::handleGeminiCommand,
                 onStartVoiceMic = triggerMicListening,
+                onStopSpeaking = viewModel::stopGeminiSpeaking,
             )
         }
 
@@ -532,13 +584,45 @@ fun SmartHubLauncherScreen(
             )
         }
 
-        // Gemini Assistant Overlay
+        // Bottom-anchored Inline Gemini Answer Card on Music / Smart Home / Ambient pages
+        // (On the Home clock page, the answer renders natively right beside your centered clock!)
         AnimatedVisibility(
-            visible = state.isGeminiOverlayOpen,
+            visible = hasInlineGeminiContent &&
+                !currentPageSupportsPaneGemini &&
+                !state.isSettingsOpen &&
+                !state.isDrawerOpen,
+            enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(start = 144.dp, end = 24.dp, bottom = 74.dp),
+        ) {
+            InlineGeminiAnswerCard(
+                gemini = state.glance.gemini,
+                isPinned = state.isGeminiPinned,
+                style = activeCornerStyle,
+                onStopSpeaking = viewModel::stopGeminiSpeaking,
+                onTogglePin = viewModel::toggleGeminiPinned,
+                onExpandFullCanvas = viewModel::expandGeminiFullCanvas,
+                onOpenSettingsForApiKey = {
+                    viewModel.closeGeminiOverlay()
+                    viewModel.openSettings()
+                },
+                onDismiss = viewModel::closeGeminiOverlay,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp),
+            )
+        }
+
+        // Edge-to-Edge Full Canvas Gemini View (only when user taps Expand for long recipes / threads)
+        AnimatedVisibility(
+            visible = state.geminiDisplayMode == GeminiDisplayMode.FULL_CANVAS,
             enter = fadeIn(),
             exit = fadeOut(),
         ) {
-            GeminiAssistantOverlay(
+            GeminiFullCanvasScreen(
                 gemini = state.glance.gemini,
                 style = activeCornerStyle,
                 onSubmitQuery = viewModel::handleGeminiCommand,
@@ -546,6 +630,7 @@ fun SmartHubLauncherScreen(
                 onToggleSpeakResponses = viewModel::setGeminiSpeakResponses,
                 onStopSpeaking = viewModel::stopGeminiSpeaking,
                 onResetChat = viewModel::resetGeminiChat,
+                onCollapseToInline = viewModel::collapseGeminiToInline,
                 onOpenSettingsForApiKey = {
                     viewModel.closeGeminiOverlay()
                     viewModel.openSettings()

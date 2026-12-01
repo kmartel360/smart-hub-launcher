@@ -89,6 +89,12 @@ data class GlanceDataState(
     val wakeWord: WakeWordState = WakeWordState(),
 )
 
+enum class GeminiDisplayMode {
+    HIDDEN,
+    INLINE,
+    FULL_CANVAS,
+}
+
 data class LauncherUiState(
     val systemStatus: SystemStatus = SystemStatus(),
     val pages: List<DashboardPage> = DefaultDashboardPages.createDefaults(),
@@ -106,7 +112,11 @@ data class LauncherUiState(
     val isAmbientModeOpen: Boolean = false,
     val isSettingsOpen: Boolean = false,
     val isGeminiOverlayOpen: Boolean = false,
+    val geminiDisplayMode: GeminiDisplayMode = GeminiDisplayMode.HIDDEN,
+    val isGeminiPinned: Boolean = false,
+    val isGeminiTyping: Boolean = false,
     val showMusicLyrics: Boolean = false,
+    val showMusicSourcesDashboard: Boolean = false,
     val showHomeDashboardWhilePlaying: Boolean = false,
     val requestedMusicPageTick: Int = 0,
     val searchQuery: String = "",
@@ -126,8 +136,11 @@ private data class LocalInteractionState(
     val isQuickAppsPickerOpen: Boolean = false,
     val isAmbientModeOpen: Boolean = false,
     val isSettingsOpen: Boolean = false,
-    val isGeminiOverlayOpen: Boolean = false,
+    val geminiDisplayMode: GeminiDisplayMode = GeminiDisplayMode.HIDDEN,
+    val isGeminiPinned: Boolean = false,
+    val isGeminiTyping: Boolean = false,
     val showMusicLyrics: Boolean = false,
+    val showMusicSourcesDashboard: Boolean = false,
     val showHomeDashboardWhilePlaying: Boolean = false,
     val requestedMusicPageTick: Int = 0,
     val searchQuery: String = "",
@@ -261,8 +274,12 @@ class LauncherViewModel(
             isQuickAppsPickerOpen = interaction.isQuickAppsPickerOpen,
             isAmbientModeOpen = interaction.isAmbientModeOpen,
             isSettingsOpen = interaction.isSettingsOpen,
-            isGeminiOverlayOpen = interaction.isGeminiOverlayOpen,
+            isGeminiOverlayOpen = interaction.geminiDisplayMode == GeminiDisplayMode.FULL_CANVAS,
+            geminiDisplayMode = interaction.geminiDisplayMode,
+            isGeminiPinned = interaction.isGeminiPinned,
+            isGeminiTyping = interaction.isGeminiTyping,
             showMusicLyrics = interaction.showMusicLyrics,
+            showMusicSourcesDashboard = interaction.showMusicSourcesDashboard,
             showHomeDashboardWhilePlaying = interaction.showHomeDashboardWhilePlaying,
             requestedMusicPageTick = interaction.requestedMusicPageTick,
             searchQuery = interaction.searchQuery,
@@ -456,18 +473,73 @@ class LauncherViewModel(
     }
 
     fun openGeminiOverlay() {
+        openGeminiTyping()
+    }
+
+    fun openGeminiTyping() {
         localState.update {
             it.copy(
-                isGeminiOverlayOpen = true,
+                geminiDisplayMode = if (it.geminiDisplayMode == GeminiDisplayMode.FULL_CANVAS) {
+                    GeminiDisplayMode.FULL_CANVAS
+                } else {
+                    GeminiDisplayMode.INLINE
+                },
+                isGeminiTyping = true,
                 isQuickAppsMenuOpen = false,
                 isDrawerOpen = false,
             )
         }
     }
 
+    fun closeGeminiTyping() {
+        val g = geminiAssistantRepository.state.value
+        val keepInline = g.isListening || g.isThinking || g.isSpeaking || g.messages.isNotEmpty()
+        localState.update {
+            it.copy(
+                isGeminiTyping = false,
+                geminiDisplayMode = when {
+                    it.geminiDisplayMode == GeminiDisplayMode.FULL_CANVAS -> GeminiDisplayMode.FULL_CANVAS
+                    keepInline -> GeminiDisplayMode.INLINE
+                    else -> GeminiDisplayMode.HIDDEN
+                },
+            )
+        }
+    }
+
+    fun expandGeminiFullCanvas() {
+        localState.update {
+            it.copy(
+                geminiDisplayMode = GeminiDisplayMode.FULL_CANVAS,
+                isGeminiPinned = true,
+                isGeminiTyping = false,
+                isQuickAppsMenuOpen = false,
+                isDrawerOpen = false,
+            )
+        }
+    }
+
+    fun collapseGeminiToInline() {
+        localState.update {
+            it.copy(
+                geminiDisplayMode = GeminiDisplayMode.INLINE,
+                isGeminiPinned = false,
+            )
+        }
+    }
+
+    fun toggleGeminiPinned() {
+        localState.update { it.copy(isGeminiPinned = !it.isGeminiPinned) }
+    }
+
     fun closeGeminiOverlay() {
         voiceEngine.stopListening()
-        localState.update { it.copy(isGeminiOverlayOpen = false) }
+        localState.update {
+            it.copy(
+                geminiDisplayMode = GeminiDisplayMode.HIDDEN,
+                isGeminiPinned = false,
+                isGeminiTyping = false,
+            )
+        }
     }
 
     fun saveGeminiApiKey(apiKey: String) {
@@ -499,6 +571,16 @@ class LauncherViewModel(
     fun resetGeminiChat() {
         voiceEngine.stopSpeaking()
         geminiAssistantRepository.resetConversation()
+        localState.update {
+            it.copy(
+                isGeminiPinned = false,
+                geminiDisplayMode = if (it.geminiDisplayMode == GeminiDisplayMode.FULL_CANVAS) {
+                    GeminiDisplayMode.FULL_CANVAS
+                } else {
+                    GeminiDisplayMode.HIDDEN
+                },
+            )
+        }
     }
 
     fun toggleVoiceListening() {
@@ -508,7 +590,19 @@ class LauncherViewModel(
             return
         }
         wakeWordEngine.stopListening()
-        openGeminiOverlay()
+        // Keep everything inline right on the live Smart Hub screen (no modal popup!)
+        localState.update {
+            it.copy(
+                geminiDisplayMode = if (it.geminiDisplayMode == GeminiDisplayMode.FULL_CANVAS) {
+                    GeminiDisplayMode.FULL_CANVAS
+                } else {
+                    GeminiDisplayMode.INLINE
+                },
+                isGeminiTyping = false,
+                isQuickAppsMenuOpen = false,
+                isDrawerOpen = false,
+            )
+        }
         voiceEngine.startListening(
             onPartial = { partial ->
                 geminiAssistantRepository.updateVoiceStatus(isListening = true, partial = partial)
@@ -552,12 +646,7 @@ class LauncherViewModel(
                         service.contains("youtube") -> MediaSourceApp.YOUTUBE_MUSIC.packageName
                         else -> defaultService.packageName
                     }
-                    val ok = mediaRepository.playFromSearch(query, pkg)
-                    val label = when (pkg) {
-                        MediaSourceApp.SPOTIFY.packageName -> "Spotify"
-                        MediaSourceApp.YOUTUBE_MUSIC.packageName -> "YouTube Music"
-                        else -> defaultService.displayName
-                    }
+                    val (ok, label) = playMusicSmartly(query, pkg)
                     JSONObject().put("ok", ok).put("query", query).put("service", label).toString() to
                         "Playing \"$query\" on $label"
                 }
@@ -720,6 +809,7 @@ class LauncherViewModel(
         val cmd = rawCommand.trim()
         if (cmd.isEmpty()) return
 
+        localState.update { it.copy(isGeminiTyping = false) }
         val parsedLocal = LocalVoiceCommandParser.parse(cmd)
         val hasApiKey = geminiAssistantRepository.state.value.config.apiKey.isNotBlank()
 
@@ -730,6 +820,15 @@ class LauncherViewModel(
 
         // 2. When a Gemini API key is configured, route general & conversational queries to Gemini 4
         if (hasApiKey) {
+            localState.update {
+                it.copy(
+                    geminiDisplayMode = if (it.geminiDisplayMode == GeminiDisplayMode.FULL_CANVAS) {
+                        GeminiDisplayMode.FULL_CANVAS
+                    } else {
+                        GeminiDisplayMode.INLINE
+                    },
+                )
+            }
             viewModelScope.launch {
                 val replyText = geminiAssistantRepository.askGemini(cmd, hubToolExecutor)
                 if (!replyText.isNullOrBlank() && geminiAssistantRepository.state.value.config.speakResponses) {
@@ -744,7 +843,16 @@ class LauncherViewModel(
             return
         }
 
-        // 4. General Q&A requires a free Gemini API key — show helpful message in overlay
+        // 4. General Q&A requires a free Gemini API key — show helpful inline message
+        localState.update {
+            it.copy(
+                geminiDisplayMode = if (it.geminiDisplayMode == GeminiDisplayMode.FULL_CANVAS) {
+                    GeminiDisplayMode.FULL_CANVAS
+                } else {
+                    GeminiDisplayMode.INLINE
+                },
+            )
+        }
         viewModelScope.launch {
             geminiAssistantRepository.askGemini(cmd, hubToolExecutor)
         }
@@ -762,6 +870,29 @@ class LauncherViewModel(
 
             LocalVoiceCommand.ShowUpNext -> {
                 showUpNextOnMusicPage()
+                true
+            }
+
+            is LocalVoiceCommand.SwitchMusicService -> {
+                setDefaultMusicService(command.service)
+                openMusicSources()
+                respondLocally(
+                    rawCommand,
+                    "Switched music dashboard to ${command.service.displayName}.",
+                    badge = command.service.displayName,
+                    speak = false,
+                )
+                true
+            }
+
+            LocalVoiceCommand.OpenMusicDashboard -> {
+                openMusicSources()
+                respondLocally(
+                    rawCommand,
+                    "Opened Music Sources.",
+                    badge = "Music",
+                    speak = false,
+                )
                 true
             }
 
@@ -923,17 +1054,20 @@ class LauncherViewModel(
                     MediaSourceApp.YOUTUBE_MUSIC.packageName -> "YouTube Music"
                     else -> defaultService.displayName
                 }
-                if (mediaRepository.playFromSearch(command.query, targetPkg)) {
-                    respondLocally(
-                        rawCommand,
-                        "Playing \"${command.query}\" on $serviceName.",
-                        badge = "Play · $serviceName",
-                        speak = false,
-                    )
-                    true
-                } else {
-                    false
+                viewModelScope.launch {
+                    val (ok, label) = playMusicSmartly(command.query, targetPkg)
+                    if (ok) {
+                        respondLocally(
+                            rawCommand,
+                            "Playing \"${command.query}\" on $label.",
+                            badge = "Play · $label",
+                            speak = false,
+                        )
+                    } else {
+                        showFeedback("Unable to play on $serviceName")
+                    }
                 }
+                true
             }
 
             is LocalVoiceCommand.ControlSmartHome -> {
@@ -985,7 +1119,24 @@ class LauncherViewModel(
         )
         showFeedback(replyText)
         if (keepOverlayOpen) {
-            localState.update { it.copy(isGeminiOverlayOpen = true) }
+            localState.update {
+                it.copy(
+                    geminiDisplayMode = if (it.geminiDisplayMode == GeminiDisplayMode.FULL_CANVAS) {
+                        GeminiDisplayMode.FULL_CANVAS
+                    } else {
+                        GeminiDisplayMode.INLINE
+                    },
+                )
+            }
+        } else {
+            // Action-only commands (pause, volume, next song) gently hide the inline card
+            localState.update {
+                if (it.geminiDisplayMode == GeminiDisplayMode.INLINE && !it.isGeminiPinned) {
+                    it.copy(geminiDisplayMode = GeminiDisplayMode.HIDDEN)
+                } else {
+                    it
+                }
+            }
         }
         if (speak && geminiAssistantRepository.state.value.config.speakResponses) {
             voiceEngine.speak(replyText)
@@ -1232,10 +1383,77 @@ class LauncherViewModel(
 
     fun playQueryOnDefaultMusic(query: String) {
         val defaultService = uiState.value.glance.settings.defaultMusicService
-        if (mediaRepository.playFromSearch(query, defaultService.packageName)) {
-            showFeedback("Playing \"$query\" on ${defaultService.displayName}")
-        } else {
-            showFeedback("${defaultService.displayName} is not installed on this tablet")
+        viewModelScope.launch {
+            val (ok, label) = playMusicSmartly(query, defaultService.packageName)
+            if (ok) {
+                showFeedback("Playing \"$query\" on $label")
+            } else {
+                showFeedback("${defaultService.displayName} is not installed on this tablet")
+            }
+        }
+    }
+
+    /**
+     * Plays a song/artist smartly:
+     * - If targeting Spotify and Spotify Connect is signed in, searches & starts playback
+     *   directly via the Spotify Web API WITHOUT ever leaving Smart Hub's front end!
+     * - Otherwise launches Android's PLAY_FROM_SEARCH intent (needed by YouTube Music) and
+     *   automatically brings Smart Hub back to the Music Split Stage once playback starts.
+     */
+    private suspend fun playMusicSmartly(query: String, targetPackage: String?): Pair<Boolean, String> {
+        val defaultService = uiState.value.glance.settings.defaultMusicService
+        val resolvedPkg = targetPackage ?: defaultService.packageName
+        val label = when (resolvedPkg) {
+            MediaSourceApp.SPOTIFY.packageName -> "Spotify"
+            MediaSourceApp.YOUTUBE_MUSIC.packageName -> "YouTube Music"
+            else -> defaultService.displayName
+        }
+
+        localState.update { it.copy(showMusicSourcesDashboard = false) }
+
+        if (resolvedPkg == MediaSourceApp.SPOTIFY.packageName &&
+            spotifyConnectRepository.state.value.isConnected
+        ) {
+            val (ok, _) = spotifyConnectRepository.searchAndPlayOnTablet(
+                query = query,
+                onWakeLocalSpotify = { uri -> mediaRepository.openSpotifyUri(uri) },
+            )
+            if (ok) {
+                requestMusicPage()
+                return true to "Spotify"
+            }
+        }
+
+        val launched = mediaRepository.playFromSearch(query, resolvedPkg)
+        if (launched) {
+            // Give YouTube Music / Spotify ~2.4s to start audio, then bring Smart Hub's Music Stage back to front
+            viewModelScope.launch {
+                kotlinx.coroutines.delay(2_400L)
+                mediaRepository.returnToSmartHubMusicStage()
+            }
+        }
+        return launched to label
+    }
+
+    fun openMusicSources() {
+        localState.update {
+            it.copy(
+                showMusicSourcesDashboard = true,
+                requestedMusicPageTick = it.requestedMusicPageTick + 1,
+            )
+        }
+    }
+
+    fun returnToActiveMusicSession() {
+        localState.update { it.copy(showMusicSourcesDashboard = false) }
+    }
+
+    fun requestMusicPage() {
+        localState.update {
+            it.copy(
+                showMusicSourcesDashboard = false,
+                requestedMusicPageTick = it.requestedMusicPageTick + 1,
+            )
         }
     }
 
@@ -1256,7 +1474,9 @@ class LauncherViewModel(
         localState.update {
             it.copy(
                 showMusicLyrics = true,
-                isGeminiOverlayOpen = false,
+                geminiDisplayMode = GeminiDisplayMode.HIDDEN,
+                isGeminiPinned = false,
+                isGeminiTyping = false,
                 isAmbientModeOpen = false,
                 isSettingsOpen = false,
                 isDrawerOpen = false,
@@ -1275,7 +1495,9 @@ class LauncherViewModel(
         localState.update {
             it.copy(
                 showMusicLyrics = false,
-                isGeminiOverlayOpen = false,
+                geminiDisplayMode = GeminiDisplayMode.HIDDEN,
+                isGeminiPinned = false,
+                isGeminiTyping = false,
                 isAmbientModeOpen = false,
                 requestedMusicPageTick = it.requestedMusicPageTick + 1,
             )

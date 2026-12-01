@@ -1,5 +1,6 @@
 package com.smarthub.launcher.data
 
+import com.smarthub.launcher.data.model.DefaultMusicService
 import com.smarthub.launcher.data.model.MediaSourceApp
 
 sealed interface LocalVoiceCommand {
@@ -11,6 +12,8 @@ sealed interface LocalVoiceCommand {
 
     data object ShowLyrics : LocalVoiceCommand { override val isInstantLocal = true }
     data object ShowUpNext : LocalVoiceCommand { override val isInstantLocal = true }
+    data class SwitchMusicService(val service: DefaultMusicService) : LocalVoiceCommand { override val isInstantLocal = true }
+    data object OpenMusicDashboard : LocalVoiceCommand { override val isInstantLocal = true }
 
     data object PauseMedia : LocalVoiceCommand { override val isInstantLocal = true }
     data object ResumeMedia : LocalVoiceCommand { override val isInstantLocal = true }
@@ -63,12 +66,21 @@ object LocalVoiceCommandParser {
         if (cleaned.isEmpty()) return null
         val lower = cleaned.lowercase()
 
-        // 1. Lyrics & Up Next
+        // 1. Lyrics, Up Next & Music Source Switching
         if (lower in setOf("lyrics", "show lyrics", "show the lyrics", "open lyrics", "display lyrics", "song lyrics")) {
             return LocalVoiceCommand.ShowLyrics
         }
         if (lower in setOf("hide lyrics", "close lyrics", "show up next", "up next", "show queue")) {
             return LocalVoiceCommand.ShowUpNext
+        }
+        if (lower in setOf("switch to youtube music", "use youtube music", "switch to yt music", "youtube music")) {
+            return LocalVoiceCommand.SwitchMusicService(DefaultMusicService.YOUTUBE_MUSIC)
+        }
+        if (lower in setOf("switch to spotify", "use spotify", "spotify")) {
+            return LocalVoiceCommand.SwitchMusicService(DefaultMusicService.SPOTIFY)
+        }
+        if (lower in setOf("music dashboard", "music sources", "switch music", "change music app")) {
+            return LocalVoiceCommand.OpenMusicDashboard
         }
 
         // 2. Media Transport Controls

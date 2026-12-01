@@ -555,6 +555,7 @@ fun AmbientDisplayScreen(
                 isMusicPlaying = isMusicPlaying,
                 style = style,
                 subtleMode = true,
+                gemini = glance.gemini,
                 activeWakePhrase = glance.wakeWord.takeIf { it.isListening }?.wakePhrase,
                 embeddedInColumn = true,
                 onSelectPage = { target ->

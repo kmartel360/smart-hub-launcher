@@ -97,13 +97,19 @@ data class DashboardActions(
     val onAdjustSmartClimate: (SmartHomeDevice, Int) -> Unit,
     val onRefreshSmartHome: () -> Unit,
     val onOpenGoogleHomeApp: () -> Unit,
+    val onStopGeminiSpeaking: () -> Unit = {},
+    val onToggleGeminiPin: () -> Unit = {},
+    val onExpandGeminiFullCanvas: () -> Unit = {},
+    val onDismissGeminiInline: () -> Unit = {},
+    val onOpenMusicSources: () -> Unit = {},
+    val onReturnToActiveMusicSession: () -> Unit = {},
 )
 
 /**
  * Dynamically renders ANY user-customized [DashboardPage], matching the clean Pure Black
  * Flat Square Smart Hub mockup:
  * - Frameless giant Clock & Date directly on the canvas (centered when Clock-Only,
- *   left hero column when paired with 1-3 clean stacked cards on the right)
+ *   centered in left pane when paired with clean stacked cards or an inline Gemini answer on the right)
  * - Full Music & Live Synced Lyrics split stage on Music page
  * - Compact Now Playing + Smart Home Control Tile Grid on Smart Home page
  */
@@ -117,6 +123,9 @@ fun DashboardPageCanvas(
     quickAppCount: Int,
     style: HubVisualStyle,
     actions: DashboardActions,
+    showInlineGeminiInPane: Boolean = false,
+    isGeminiPinned: Boolean = false,
+    showMusicSourcesDashboard: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val widgets = page.widgets
@@ -124,7 +133,7 @@ fun DashboardPageCanvas(
     // Case 1: Dedicated Full Music & Lyrics Stage page
     if (widgets.size == 1 && widgets.first() == HubWidgetType.MUSIC_LYRICS_STAGE) {
         val session = glance.media.activeSession
-        if (session != null) {
+        if (session != null && !showMusicSourcesDashboard) {
             MusicSplitStage(
                 status = status,
                 use24HourOverride = glance.settings.use24HourOverride,
@@ -150,6 +159,7 @@ fun DashboardPageCanvas(
                 onVolumeChange = actions.onMediaVolumeChange,
                 onOpenActiveApp = actions.onOpenActiveMediaApp,
                 onPlayRecentTrack = actions.onPlayRecentTrack,
+                onOpenMusicSources = actions.onOpenMusicSources,
                 onReturnToClockView = actions.onReturnHomePage,
                 modifier = modifier.fillMaxSize(),
             )
@@ -170,21 +180,64 @@ fun DashboardPageCanvas(
                 onOpenOwnAppInfo = actions.onOpenOwnAppInfo,
                 onGrantNotificationAccess = actions.onGrantNotificationAccess,
                 onVolumeChange = actions.onMediaVolumeChange,
+                onReturnToActiveSession = if (session != null) actions.onReturnToActiveMusicSession else null,
                 modifier = modifier.fillMaxSize(),
             )
         }
         return
     }
 
-    // Case 2: Pure Clock-Only Centered Layout (exact mockup Clock-Only look!)
+    // Case 2: Pure Clock-Only Centered Layout (or Clock + Inline Gemini Answer side-by-side!)
     if (widgets.size == 1 && widgets.first() == HubWidgetType.CLOCK_HERO) {
-        FramelessHeroClock(
-            status = status,
-            glance = glance,
-            style = style,
-            centered = true,
-            modifier = modifier.fillMaxSize(),
-        )
+        if (showInlineGeminiInPane) {
+            Row(
+                modifier = modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FramelessHeroClock(
+                    status = status,
+                    glance = glance,
+                    style = style,
+                    centered = true,
+                    soloFullscreen = false,
+                    modifier = Modifier
+                        .weight(0.52f)
+                        .fillMaxHeight(),
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(0.48f)
+                        .fillMaxHeight(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    InlineGeminiAnswerCard(
+                        gemini = glance.gemini,
+                        isPinned = isGeminiPinned,
+                        style = style,
+                        onStopSpeaking = actions.onStopGeminiSpeaking,
+                        onTogglePin = actions.onToggleGeminiPin,
+                        onExpandFullCanvas = actions.onExpandGeminiFullCanvas,
+                        onOpenSettingsForApiKey = actions.onOpenHubSettings,
+                        onDismiss = actions.onDismissGeminiInline,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 480.dp),
+                    )
+                }
+            }
+        } else {
+            FramelessHeroClock(
+                status = status,
+                glance = glance,
+                style = style,
+                centered = true,
+                soloFullscreen = true,
+                modifier = modifier.fillMaxSize(),
+            )
+        }
         return
     }
 
@@ -271,24 +324,40 @@ fun DashboardPageCanvas(
                     .fillMaxHeight(),
                 contentAlignment = Alignment.Center,
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 460.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
-                ) {
-                    orderedCompanions.forEach { widgetType ->
-                        RenderSingleWidget(
-                            type = widgetType,
-                            status = status,
-                            glance = glance,
-                            showMusicLyrics = showMusicLyrics,
-                            compact = orderedCompanions.size >= 2,
-                            style = style,
-                            actions = actions,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                if (showInlineGeminiInPane) {
+                    InlineGeminiAnswerCard(
+                        gemini = glance.gemini,
+                        isPinned = isGeminiPinned,
+                        style = style,
+                        onStopSpeaking = actions.onStopGeminiSpeaking,
+                        onTogglePin = actions.onToggleGeminiPin,
+                        onExpandFullCanvas = actions.onExpandGeminiFullCanvas,
+                        onOpenSettingsForApiKey = actions.onOpenHubSettings,
+                        onDismiss = actions.onDismissGeminiInline,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 460.dp),
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 460.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+                    ) {
+                        orderedCompanions.forEach { widgetType ->
+                            RenderSingleWidget(
+                                type = widgetType,
+                                status = status,
+                                glance = glance,
+                                showMusicLyrics = showMusicLyrics,
+                                compact = orderedCompanions.size >= 2,
+                                style = style,
+                                actions = actions,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                 }
             }

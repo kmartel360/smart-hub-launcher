@@ -376,6 +376,20 @@ class MediaRepository(private val context: Context) {
         }.getOrDefault(false)
     }
 
+    /**
+     * Brings Smart Hub Launcher back to the foreground straight onto the Music Split Stage
+     * after an external music app (such as YouTube Music) receives a PLAY_FROM_SEARCH intent.
+     */
+    fun returnToSmartHubMusicStage() {
+        runCatching {
+            val homeIntent = Intent(context, com.smarthub.launcher.MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                putExtra(com.smarthub.launcher.MainActivity.EXTRA_OPEN_MUSIC, true)
+            }
+            context.startActivity(homeIntent)
+        }
+    }
+
     fun setMediaVolumePercent(percent: Int) {
         val clamped = percent.coerceIn(0, 100)
         val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)

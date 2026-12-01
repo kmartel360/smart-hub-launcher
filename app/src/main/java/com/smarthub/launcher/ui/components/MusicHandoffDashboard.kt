@@ -86,6 +86,7 @@ fun MusicHandoffDashboard(
     onOpenOwnAppInfo: () -> Unit,
     onGrantNotificationAccess: () -> Unit,
     onVolumeChange: (Int) -> Unit,
+    onReturnToActiveSession: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val brandColor = Color(defaultService.brandColorArgb)
@@ -146,6 +147,21 @@ fun MusicHandoffDashboard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (onReturnToActiveSession != null) {
+                    Surface(
+                        onClick = onReturnToActiveSession,
+                        shape = style.controlShape,
+                        color = style.accent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, style.cardBorderActive),
+                    ) {
+                        Text(
+                            text = "Back to Now Playing",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = style.accent,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
+                }
                 if (defaultService == DefaultMusicService.SPOTIFY && spotifyConnect.isConnected) {
                     Surface(
                         onClick = onRefreshSpotify,
