@@ -38,6 +38,7 @@ data class HubVisualStyle(
     val cardShape: Shape get() = RoundedCornerShape(cardRadius)
     val controlShape: Shape get() = RoundedCornerShape(controlRadius)
     val pillShape: Shape get() = RoundedCornerShape(pillRadius)
+    val isGlassHorizon: Boolean get() = effectiveTheme == HubThemePreset.GLASS_HORIZON
 }
 
 fun resolveHubVisualStyle(
@@ -53,11 +54,50 @@ fun resolveHubVisualStyle(
 
     val effectiveTheme = if (autoDim) HubThemePreset.NIGHT_DIM else settings.theme
     val isFlat = settings.surfaceStyle == SurfaceStyle.FLAT_SQUARE
-    val cardRadius = if (isFlat) 0.dp else 26.dp
-    val controlRadius = if (isFlat) 0.dp else 16.dp
+    val cardRadius = when {
+        isFlat -> 0.dp
+        effectiveTheme == HubThemePreset.GLASS_HORIZON -> 20.dp
+        else -> 24.dp
+    }
+    val controlRadius = when {
+        isFlat -> 0.dp
+        effectiveTheme == HubThemePreset.GLASS_HORIZON -> 50.dp
+        else -> 16.dp
+    }
     val pillRadius = if (isFlat) 0.dp else 50.dp
 
     return when (effectiveTheme) {
+        HubThemePreset.GLASS_HORIZON -> HubVisualStyle(
+            effectiveTheme = effectiveTheme,
+            isAutoNightDimmed = autoDim,
+            isFlatSquare = isFlat,
+            // Exact Direction D diagonal atmospheric twilight gradient (#0B162C -> #1B2845 -> #372549 -> #5E344B)
+            backgroundBrush = Brush.linearGradient(
+                listOf(
+                    Color(0xFF0B162C),
+                    Color(0xFF1B2845),
+                    Color(0xFF372549),
+                    Color(0xFF5E344B),
+                ),
+            ),
+            glowPrimary = Color(0x3093C5FD),
+            glowSecondary = Color(0x2CF472B6),
+            cardBackground = if (isFlat) Color(0xB80C101C) else Color(0x7A0C101C),
+            cardElevated = Color(0x9E161C2C),
+            cardBorder = Color(0x28FFFFFF),
+            cardBorderActive = Color(0x66FFFFFF),
+            textPrimary = Color.White,
+            textSecondary = Color(0xC7FFFFFF),
+            textMuted = Color(0x80FFFFFF),
+            accent = Color(0xFF93C5FD),
+            accentWarm = Color(0xFFFCD34D),
+            accentCharging = Color(0xFF4ADE80),
+            chipBackground = Color(0x52161C2C),
+            cardRadius = cardRadius,
+            controlRadius = controlRadius,
+            pillRadius = pillRadius,
+        )
+
         HubThemePreset.PURE_BLACK -> HubVisualStyle(
             effectiveTheme = effectiveTheme,
             isAutoNightDimmed = autoDim,

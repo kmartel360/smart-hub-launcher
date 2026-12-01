@@ -21,8 +21,9 @@ private val Context.hubSettingsStore: DataStore<Preferences> by preferencesDataS
 
 class HubSettingsRepository(private val context: Context) {
     private object Keys {
-        val THEME = stringPreferencesKey("theme_preset")
-        val SURFACE_STYLE = stringPreferencesKey("surface_style")
+        // v2 keys cleanly migrate existing installs to the new Glass Horizon + Rounded Glass default
+        val THEME = stringPreferencesKey("theme_preset_v2")
+        val SURFACE_STYLE = stringPreferencesKey("surface_style_v2")
         val DEFAULT_MUSIC_SERVICE = stringPreferencesKey("default_music_service")
         val SHOW_WEATHER = booleanPreferencesKey("show_weather_widget")
         val SHOW_CALENDAR = booleanPreferencesKey("show_calendar_widget")
@@ -42,11 +43,11 @@ class HubSettingsRepository(private val context: Context) {
     val settings: Flow<HubSettings> = context.hubSettingsStore.data.map { prefs ->
         val theme = prefs[Keys.THEME]?.let { name ->
             HubThemePreset.entries.firstOrNull { it.name == name }
-        } ?: HubThemePreset.PURE_BLACK
+        } ?: HubThemePreset.GLASS_HORIZON
 
         val surface = prefs[Keys.SURFACE_STYLE]?.let { name ->
             SurfaceStyle.entries.firstOrNull { it.name == name }
-        } ?: SurfaceStyle.FLAT_SQUARE
+        } ?: SurfaceStyle.ROUNDED_GLASS
 
         val defaultMusic = prefs[Keys.DEFAULT_MUSIC_SERVICE]?.let { name ->
             DefaultMusicService.entries.firstOrNull { it.name == name }

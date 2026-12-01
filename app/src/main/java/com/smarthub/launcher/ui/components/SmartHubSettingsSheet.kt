@@ -150,7 +150,7 @@ fun SmartHubSettingsSheet(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.94f))
+            .background(if (style.isGlassHorizon) Color(0xEB0B1224) else Color.Black.copy(alpha = 0.94f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

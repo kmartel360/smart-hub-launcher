@@ -450,10 +450,16 @@ fun AmbientDisplayScreen(
                         horizontalArrangement = Arrangement.spacedBy(32.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Left Hero Clock Column
+                        // Left Hero Clock Column (lower-left Pixel-Hub anchor in Glass Horizon, centered otherwise)
                         Column(
-                            modifier = Modifier.weight(0.52f),
-                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(0.52f)
+                                .fillMaxSize()
+                                .padding(
+                                    start = if (style.isGlassHorizon) 10.dp else 0.dp,
+                                    bottom = if (style.isGlassHorizon) 16.dp else 0.dp,
+                                ),
+                            verticalArrangement = if (style.isGlassHorizon) Arrangement.Bottom else Arrangement.Center,
                         ) {
                             Row(verticalAlignment = Alignment.Bottom) {
                                 Text(

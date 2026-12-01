@@ -296,16 +296,19 @@ fun DashboardPageCanvas(
             horizontalArrangement = Arrangement.spacedBy(28.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Left Pane (54%): Giant Frameless Clock centered horizontally & vertically inside the left half
+            // Left Pane (54%): In Glass Horizon, anchor cleanly to the lower-left Pixel-Hub / StandBy position;
+            // on Pure Black / other themes, keep centered horizontally & vertically in the left half.
             FramelessHeroClock(
                 status = status,
                 glance = glance,
                 style = style,
-                centered = true,
+                centered = !style.isGlassHorizon,
                 soloFullscreen = false,
+                bottomAnchored = style.isGlassHorizon,
                 modifier = Modifier
                     .weight(0.54f)
-                    .fillMaxHeight(),
+                    .fillMaxHeight()
+                    .padding(start = if (style.isGlassHorizon) 12.dp else 0.dp, bottom = if (style.isGlassHorizon) 20.dp else 0.dp),
             )
 
             // Right Pane (46%): Clean, consistent, framed scrollable card stack
@@ -419,6 +422,7 @@ private fun FramelessHeroClock(
     style: HubVisualStyle,
     centered: Boolean,
     soloFullscreen: Boolean = centered,
+    bottomAnchored: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val (timeText, amPmText) = status.displayTime(glance.settings.use24HourOverride)
@@ -426,7 +430,7 @@ private fun FramelessHeroClock(
     Column(
         modifier = modifier,
         horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = if (bottomAnchored) Arrangement.Bottom else Arrangement.Center,
     ) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(

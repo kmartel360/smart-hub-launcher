@@ -50,6 +50,13 @@ class WeatherAndStyleTest {
 
         val roundedSettings = flatSettings.copy(surfaceStyle = SurfaceStyle.ROUNDED_GLASS)
         val roundedStyle = resolveHubVisualStyle(roundedSettings, WeatherCondition.SUNNY, ambientLux = 120f)
-        assertEquals(26.dp, roundedStyle.cardRadius)
+        assertEquals(24.dp, roundedStyle.cardRadius)
+
+        val glassDefaults = HubSettings()
+        val glassStyle = resolveHubVisualStyle(glassDefaults, WeatherCondition.SUNNY, ambientLux = 120f)
+        assertEquals(HubThemePreset.GLASS_HORIZON, glassStyle.effectiveTheme)
+        assertTrue(glassStyle.isGlassHorizon)
+        assertEquals(20.dp, glassStyle.cardRadius)
+        assertEquals(50.dp, glassStyle.controlRadius)
     }
 }

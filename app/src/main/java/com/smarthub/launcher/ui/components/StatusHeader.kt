@@ -86,7 +86,7 @@ fun StatusHeader(
             Surface(
                 shape = style.pillShape,
                 color = style.chipBackground,
-                border = if (style.isFlatSquare) BorderStroke(1.dp, style.cardBorder) else null,
+                border = BorderStroke(1.dp, style.cardBorder),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),

@@ -1,6 +1,7 @@
 package com.smarthub.launcher.data.model
 
 enum class HubThemePreset(val displayName: String, val subtitle: String) {
+    GLASS_HORIZON("Glass Horizon", "Atmospheric twilight backdrop with frosted glass"),
     PURE_BLACK("Pure Black", "True #000000 canvas with crisp white clock"),
     OBSIDIAN_FROST("Obsidian Frost", "Deep slate midnight with cyan glow"),
     WARM_DUSK("Warm Dusk", "Cozy amber & terracotta living-room tone"),
@@ -9,8 +10,8 @@ enum class HubThemePreset(val displayName: String, val subtitle: String) {
 }
 
 enum class SurfaceStyle(val displayName: String) {
-    FLAT_SQUARE("Flat Square"),
     ROUNDED_GLASS("Rounded Glass"),
+    FLAT_SQUARE("Flat Square"),
 }
 
 enum class DefaultMusicService(
@@ -28,8 +29,8 @@ enum class DefaultMusicService(
 }
 
 data class HubSettings(
-    val theme: HubThemePreset = HubThemePreset.PURE_BLACK,
-    val surfaceStyle: SurfaceStyle = SurfaceStyle.FLAT_SQUARE,
+    val theme: HubThemePreset = HubThemePreset.GLASS_HORIZON,
+    val surfaceStyle: SurfaceStyle = SurfaceStyle.ROUNDED_GLASS,
     val defaultMusicService: DefaultMusicService = DefaultMusicService.SPOTIFY,
     val showWeatherWidget: Boolean = true,
     val showCalendarWidget: Boolean = true,
