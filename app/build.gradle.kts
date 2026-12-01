@@ -19,8 +19,8 @@ android {
         applicationId = "com.smarthub.launcher"
         minSdk = 35
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.7.0-music-handoff"
+        versionCode = 10
+        versionName = "0.8.0-github-updater"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

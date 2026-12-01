@@ -2,6 +2,7 @@ package com.smarthub.launcher
 
 import android.app.Application
 import com.smarthub.launcher.data.AmbientLightMonitor
+import com.smarthub.launcher.data.AppUpdateRepository
 import com.smarthub.launcher.data.AppsRepository
 import com.smarthub.launcher.data.CalendarRepository
 import com.smarthub.launcher.data.DashboardPagesRepository
@@ -74,6 +75,9 @@ class SmartHubApplication : Application() {
     lateinit var geminiAssistantRepository: GeminiAssistantRepository
         private set
 
+    lateinit var appUpdateRepository: AppUpdateRepository
+        private set
+
     lateinit var voiceEngine: SmartHubVoiceEngine
         private set
 
@@ -94,6 +98,7 @@ class SmartHubApplication : Application() {
         smartHomeRepository = SmartHomeRepository(applicationContext)
         dashboardPagesRepository = DashboardPagesRepository(applicationContext)
         geminiAssistantRepository = GeminiAssistantRepository(applicationContext)
+        appUpdateRepository = AppUpdateRepository(applicationContext)
         voiceEngine = SmartHubVoiceEngine(applicationContext).apply {
             setSpeakingListener { speaking -> geminiAssistantRepository.updateSpeakingStatus(speaking) }
         }
@@ -101,6 +106,7 @@ class SmartHubApplication : Application() {
         applicationScope.launch { smartHomeRepository.initializeAndRefresh() }
         applicationScope.launch { spotifyConnectRepository.initializeAndRefresh() }
         applicationScope.launch { geminiAssistantRepository.initialize() }
+        applicationScope.launch { appUpdateRepository.initialize() }
         startBackgroundRefreshLoops()
     }
 

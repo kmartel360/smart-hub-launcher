@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
             smartHomeRepository = app.smartHomeRepository,
             dashboardPagesRepository = app.dashboardPagesRepository,
             geminiAssistantRepository = app.geminiAssistantRepository,
+            appUpdateRepository = app.appUpdateRepository,
             voiceEngine = app.voiceEngine,
         )
     }

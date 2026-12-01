@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.smarthub.launcher.data.AmbientLightMonitor
+import com.smarthub.launcher.data.AppUpdateRepository
 import com.smarthub.launcher.data.AppsRepository
 import com.smarthub.launcher.data.CalendarRepository
 import com.smarthub.launcher.data.DashboardPagesRepository
@@ -26,6 +27,7 @@ import com.smarthub.launcher.data.TimerAlarmRepository
 import com.smarthub.launcher.data.WeatherMapper
 import com.smarthub.launcher.data.WeatherRepository
 import com.smarthub.launcher.data.model.ActiveTimerItem
+import com.smarthub.launcher.data.model.AppUpdateState
 import com.smarthub.launcher.data.model.CalendarEventItem
 import com.smarthub.launcher.data.model.CitySearchResult
 import com.smarthub.launcher.data.model.DashboardPage
@@ -79,6 +81,7 @@ data class GlanceDataState(
     val spotifyConnect: SpotifyConnectState = SpotifyConnectState(),
     val smartHome: SmartHomeState = SmartHomeState(),
     val gemini: GeminiUiState = GeminiUiState(),
+    val appUpdate: AppUpdateState = AppUpdateState(),
 )
 
 data class LauncherUiState(
@@ -146,6 +149,7 @@ class LauncherViewModel(
     private val smartHomeRepository: SmartHomeRepository,
     private val dashboardPagesRepository: DashboardPagesRepository,
     private val geminiAssistantRepository: GeminiAssistantRepository,
+    private val appUpdateRepository: AppUpdateRepository,
     private val voiceEngine: SmartHubVoiceEngine,
 ) : ViewModel() {
 
@@ -184,9 +188,12 @@ class LauncherViewModel(
             lyricsRepository.lyricsState,
             spotifyConnectRepository.state,
             smartHomeRepository.state,
-            geminiAssistantRepository.state,
-        ) { mediaState, lyricsState, spotifyState, smartHomeState, geminiState ->
-            Quint(mediaState, lyricsState, spotifyState, smartHomeState, geminiState)
+            combine(
+                geminiAssistantRepository.state,
+                appUpdateRepository.state,
+            ) { geminiState, updateState -> geminiState to updateState },
+        ) { mediaState, lyricsState, spotifyState, smartHomeState, geminiAndUpdate ->
+            Quint(mediaState, lyricsState, spotifyState, smartHomeState, geminiAndUpdate)
         },
     ) { base, hasCalPerm, tasks, timing, mediaExtras ->
         base.copy(
@@ -200,7 +207,8 @@ class LauncherViewModel(
             lyrics = mediaExtras.second,
             spotifyConnect = mediaExtras.third,
             smartHome = mediaExtras.fourth,
-            gemini = mediaExtras.fifth,
+            gemini = mediaExtras.fifth.first,
+            appUpdate = mediaExtras.fifth.second,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1214,6 +1222,38 @@ class LauncherViewModel(
         appsRepository.openOwnAppInfo()
     }
 
+    // In-App GitHub Releases OTA Updater
+    fun saveAppUpdateConfig(repoSlug: String, githubToken: String) {
+        viewModelScope.launch {
+            appUpdateRepository.saveConfig(repoSlug, githubToken)
+            showFeedback("Saved GitHub update settings")
+        }
+    }
+
+    fun checkForAppUpdates() {
+        viewModelScope.launch {
+            val (_, msg) = appUpdateRepository.checkForUpdates()
+            showFeedback(msg)
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        if (!appUpdateRepository.canRequestPackageInstalls()) {
+            showFeedback("Allow \"Install unknown apps\" for Smart Hub, then tap Install again")
+            appsRepository.launchCustomIntent(appUpdateRepository.createUnknownAppSourcesIntent())
+            return
+        }
+        viewModelScope.launch {
+            val (apkFile, msg) = appUpdateRepository.downloadLatestApk()
+            if (apkFile != null) {
+                val launched = appUpdateRepository.launchApkInstaller(apkFile)
+                showFeedback(if (launched) "Opening Android installer..." else "Unable to launch APK installer")
+            } else {
+                showFeedback(msg)
+            }
+        }
+    }
+
     private fun showFeedback(message: String) {
         localState.update { it.copy(feedbackMessage = message) }
     }
@@ -1249,6 +1289,7 @@ class LauncherViewModel(
         private val smartHomeRepository: SmartHomeRepository,
         private val dashboardPagesRepository: DashboardPagesRepository,
         private val geminiAssistantRepository: GeminiAssistantRepository,
+        private val appUpdateRepository: AppUpdateRepository,
         private val voiceEngine: SmartHubVoiceEngine,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -1269,6 +1310,7 @@ class LauncherViewModel(
                 smartHomeRepository = smartHomeRepository,
                 dashboardPagesRepository = dashboardPagesRepository,
                 geminiAssistantRepository = geminiAssistantRepository,
+                appUpdateRepository = appUpdateRepository,
                 voiceEngine = voiceEngine,
             ) as T
         }

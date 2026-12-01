@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -51,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.smarthub.launcher.data.AppUpdateProtocol
 import com.smarthub.launcher.data.SpotifyConnectProtocol
 import com.smarthub.launcher.data.model.CitySearchResult
 import com.smarthub.launcher.data.model.DefaultMusicService
@@ -101,6 +103,9 @@ fun SmartHubSettingsSheet(
     onSetGeminiModel: (GeminiModelOption) -> Unit,
     onSetGeminiSpeakResponses: (Boolean) -> Unit,
     onSetGeminiGoogleSearch: (Boolean) -> Unit,
+    onSaveUpdateConfig: (String, String) -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onDownloadAndInstallUpdate: () -> Unit,
     onAddTask: (String) -> Unit,
     onToggleTask: (String) -> Unit,
     onDeleteTask: (String) -> Unit,
@@ -122,6 +127,12 @@ fun SmartHubSettingsSheet(
     }
     var spotifyClientIdDraft by remember(glance.spotifyConnect.clientId) {
         mutableStateOf(glance.spotifyConnect.clientId)
+    }
+    var updateRepoDraft by remember(glance.appUpdate.repoSlug) {
+        mutableStateOf(glance.appUpdate.repoSlug)
+    }
+    var updateTokenDraft by remember(glance.appUpdate.githubToken) {
+        mutableStateOf(glance.appUpdate.githubToken)
     }
 
     Box(
@@ -966,6 +977,163 @@ fun SmartHubSettingsSheet(
                                             )
                                         }
                                     }
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsSectionCard(title = "APP UPDATES · GITHUB RELEASES", style = style) {
+                        val upd = glance.appUpdate
+                        Text(
+                            text = "Installed: v${upd.currentVersionName} (build ${upd.currentVersionCode})",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = style.textPrimary,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Checks GitHub Releases and installs updates in-place over Wi-Fi. While the repo is private, paste a read-only GitHub token (Contents: Read-only); leave blank if public.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = style.textMuted,
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = updateRepoDraft,
+                            onValueChange = { updateRepoDraft = it },
+                            singleLine = true,
+                            label = { Text("GitHub Repo (owner/repo)") },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = style.textPrimary,
+                                unfocusedTextColor = style.textPrimary,
+                                focusedBorderColor = style.cardBorderActive,
+                                unfocusedBorderColor = style.cardBorder,
+                                focusedLabelColor = style.accent,
+                                unfocusedLabelColor = style.textMuted,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = updateTokenDraft,
+                            onValueChange = { updateTokenDraft = it },
+                            singleLine = true,
+                            label = { Text("GitHub Token (Private Repo Read-Only PAT)") },
+                            placeholder = { Text("github_pat_... (optional if public)") },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = style.textPrimary,
+                                unfocusedTextColor = style.textPrimary,
+                                focusedBorderColor = style.cardBorderActive,
+                                unfocusedBorderColor = style.cardBorder,
+                                focusedLabelColor = style.accent,
+                                unfocusedLabelColor = style.textMuted,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        if (!upd.statusMessage.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = upd.statusMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (upd.isUpdateAvailable) style.accent else style.textSecondary,
+                            )
+                        }
+                        if (!upd.errorMessage.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = upd.errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = style.accentWarm,
+                            )
+                        }
+                        if (upd.isDownloading) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            LinearProgressIndicator(
+                                progress = { upd.downloadProgress.coerceIn(0f, 1f) },
+                                color = style.accent,
+                                trackColor = style.cardBorder,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        upd.latestRelease?.let { rel ->
+                            if (rel.bodyNotes.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = rel.bodyNotes,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = style.textSecondary,
+                                    maxLines = 4,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (updateRepoDraft != upd.repoSlug || updateTokenDraft != upd.githubToken) {
+                                Surface(
+                                    onClick = { onSaveUpdateConfig(updateRepoDraft, updateTokenDraft) },
+                                    shape = style.controlShape,
+                                    color = style.chipBackground,
+                                    border = BorderStroke(1.dp, style.cardBorder),
+                                ) {
+                                    Text(
+                                        text = "Save Config",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = style.textPrimary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    )
+                                }
+                            }
+                            Surface(
+                                onClick = {
+                                    if (updateRepoDraft != upd.repoSlug || updateTokenDraft != upd.githubToken) {
+                                        onSaveUpdateConfig(updateRepoDraft, updateTokenDraft)
+                                    }
+                                    onCheckForUpdates()
+                                },
+                                shape = style.controlShape,
+                                color = style.accent.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, style.cardBorderActive),
+                            ) {
+                                Text(
+                                    text = if (upd.isChecking) "Checking..." else "Check for Updates",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = style.accent,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                )
+                            }
+                            upd.latestRelease?.let { rel ->
+                                val sizeStr = AppUpdateProtocol.formatBytes(rel.apkSizeBytes)
+                                val label = when {
+                                    upd.isDownloading -> "Downloading ${(upd.downloadProgress * 100).toInt()}%"
+                                    upd.isUpdateAvailable -> "Download & Install ${rel.tagName}" +
+                                        if (sizeStr.isNotBlank()) " ($sizeStr)" else ""
+                                    else -> "Reinstall ${rel.tagName}"
+                                }
+                                Surface(
+                                    onClick = { if (!upd.isDownloading) onDownloadAndInstallUpdate() },
+                                    shape = style.controlShape,
+                                    color = if (upd.isUpdateAvailable) {
+                                        Color(0xFF1DB954).copy(alpha = 0.22f)
+                                    } else {
+                                        style.chipBackground
+                                    },
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (upd.isUpdateAvailable) Color(0xFF1DB954).copy(alpha = 0.7f) else style.cardBorder,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = style.textPrimary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    )
                                 }
                             }
                         }

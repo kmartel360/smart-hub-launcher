@@ -163,6 +163,13 @@ class AppsRepository(
         runCatching { context.startActivity(intent) }
     }
 
+    fun launchCustomIntent(intent: Intent): Boolean {
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
     fun launchGeminiApp(): Boolean {
         val candidates = listOf(
             "com.google.android.apps.bard",
