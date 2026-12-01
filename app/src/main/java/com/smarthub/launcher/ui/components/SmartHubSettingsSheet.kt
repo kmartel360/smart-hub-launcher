@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -452,13 +453,47 @@ fun SmartHubSettingsSheet(
                     }
 
                     SettingsSectionCard(title = "GEMINI AI ASSISTANT (VOICE, NEWS & HUB TOOLS)", style = style) {
+                        val uriHandler = LocalUriHandler.current
+                        val hasGeminiKey = glance.gemini.config.apiKey.isNotBlank()
+                        Text(
+                            text = if (hasGeminiKey) {
+                                "Status: Connected — full Gemini voice Q&A, live news, and smart-hub tools enabled."
+                            } else {
+                                "No key needed for local commands (Play music, Show lyrics, Timers, Smart Home toggles, Open apps). A free Gemini API key unlocks full AI Q&A (e.g. \"How many tsp in a cup?\"), live news & Google Search, and natural-language controls."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (hasGeminiKey) style.accent else style.textSecondary,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "How to add a free key: 1) Tap \"Get Free API Key\" below -> sign in with Google -> Create API key. 2) Copy the key (starts with AIza...). 3) Paste it below and tap Save Key.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = style.textMuted,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Surface(
+                            onClick = {
+                                runCatching { uriHandler.openUri("https://aistudio.google.com/apikey") }
+                            },
+                            shape = style.controlShape,
+                            color = style.accent.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, style.cardBorderActive),
+                        ) {
+                            Text(
+                                text = "Get Free API Key (aistudio.google.com/apikey)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = style.accent,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
                         OutlinedTextField(
                             value = geminiKeyDraft,
                             onValueChange = { geminiKeyDraft = it },
-                            placeholder = { Text("Paste Gemini API Key (aistudio.google.com/apikey)", color = style.textMuted) },
+                            placeholder = { Text("Paste Gemini API Key (AIza...)", color = style.textMuted) },
                             label = {
                                 Text(
-                                    text = if (glance.gemini.config.apiKey.isNotBlank()) "Gemini API Key (Saved)" else "Gemini API Key",
+                                    text = if (hasGeminiKey) "Gemini API Key (Saved)" else "Gemini API Key",
                                     color = style.textMuted,
                                 )
                             },
