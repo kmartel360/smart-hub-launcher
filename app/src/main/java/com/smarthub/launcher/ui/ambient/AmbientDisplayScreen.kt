@@ -233,7 +233,7 @@ fun AmbientDisplayScreen(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .offset { pixelShift }
-                .padding(start = 32.dp, end = 32.dp, top = 20.dp, bottom = 74.dp),
+                .padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             // Minimal Ambient Top Bar
@@ -546,21 +546,24 @@ fun AmbientDisplayScreen(
                     }
                 }
             }
-        }
 
-        // Persistent Bottom Gemini Bar + Page Switcher (sits right beside Bottom-Left Quick Apps button)
-        PersistentGeminiBottomBar(
-            currentPage = pagerState.currentPage,
-            isMusicPlaying = isMusicPlaying,
-            style = style,
-            subtleMode = true,
-            onSelectPage = { target ->
-                coroutineScope.launch { pagerState.animateScrollToPage(target) }
-            },
-            onOpenGeminiOverlay = onOpenGeminiOverlay,
-            onStartVoiceMic = onLaunchVoiceAssist,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Persistent Bottom Gemini Bar + Page Switcher embedded cleanly inside Column (zero overlap!)
+            PersistentGeminiBottomBar(
+                currentPage = pagerState.currentPage,
+                isMusicPlaying = isMusicPlaying,
+                style = style,
+                subtleMode = true,
+                activeWakePhrase = glance.wakeWord.takeIf { it.isListening }?.wakePhrase,
+                embeddedInColumn = true,
+                onSelectPage = { target ->
+                    coroutineScope.launch { pagerState.animateScrollToPage(target) }
+                },
+                onOpenGeminiOverlay = onOpenGeminiOverlay,
+                onStartVoiceMic = onLaunchVoiceAssist,
+            )
+        }
     }
 }
 

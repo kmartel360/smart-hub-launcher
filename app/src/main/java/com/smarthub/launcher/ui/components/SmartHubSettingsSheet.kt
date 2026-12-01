@@ -427,6 +427,8 @@ fun SmartHubSettingsSheet(
                             }
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(72.dp))
                 }
 
                 // RIGHT COLUMN: Live Weather, Google Calendar, Quick Tasks & Timers
@@ -1466,6 +1468,8 @@ fun SmartHubSettingsSheet(
                             }
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(72.dp))
                 }
             }
         }

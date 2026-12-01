@@ -327,11 +327,12 @@ fun SmartHubLauncherScreen(
         }
 
         // Main Customizable Multi-Page Dashboard (Default: Home | Music | Smart Home)
+        // Bottom Gemini bar is embedded cleanly inside this Column so page content NEVER overlaps it.
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(start = 28.dp, end = 28.dp, top = 18.dp, bottom = 74.dp),
+                .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             StatusHeader(
@@ -350,7 +351,7 @@ fun SmartHubLauncherScreen(
                 onSystemSettingsClick = viewModel::openSystemSettings,
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             HorizontalPager(
                 state = pagerState,
@@ -372,10 +373,9 @@ fun SmartHubLauncherScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-        }
 
-        // Persistent Bottom Gemini Bar + Dynamic Page Switcher (Home | Music | Smart Home | Custom)
-        if (!state.isAmbientModeOpen && !state.isSettingsOpen && !state.isDrawerOpen) {
+            Spacer(modifier = Modifier.height(14.dp))
+
             PersistentGeminiBottomBar(
                 currentPage = pagerState.currentPage,
                 isMusicPlaying = isMusicPlaying,
@@ -383,12 +383,12 @@ fun SmartHubLauncherScreen(
                 subtleMode = false,
                 pageLabels = pages.map { it.title },
                 activeWakePhrase = state.glance.wakeWord.takeIf { it.isListening }?.wakePhrase,
+                embeddedInColumn = true,
                 onSelectPage = { target ->
                     coroutineScope.launch { pagerState.animateScrollToPage(target) }
                 },
                 onOpenGeminiOverlay = viewModel::openGeminiOverlay,
                 onStartVoiceMic = triggerMicListening,
-                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
 

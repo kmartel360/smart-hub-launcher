@@ -245,7 +245,7 @@ fun QuickAppsCornerOverlay(
                 }
             }
 
-            // Bottom-Left Quick Access Trigger Button
+            // Bottom-Left Quick Access Trigger Button (exact 46dp baseline match with Gemini bar)
             Surface(
                 onClick = onToggleMenu,
                 shape = style.controlShape,
@@ -260,11 +260,14 @@ fun QuickAppsCornerOverlay(
                     width = 1.dp,
                     color = if (isMenuOpen) style.accent else style.cardBorder,
                 ),
+                modifier = Modifier
+                    .height(46.dp)
+                    .width(114.dp),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 ) {
                     Icon(
                         imageVector = if (isMenuOpen) Icons.Rounded.Close else Icons.Rounded.Apps,

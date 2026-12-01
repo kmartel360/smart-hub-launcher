@@ -89,6 +89,7 @@ fun PersistentGeminiBottomBar(
     onStartVoiceMic: () -> Unit,
     pageLabels: List<String> = listOf("Home", if (isMusicPlaying) "Playing" else "Music"),
     activeWakePhrase: String? = null,
+    embeddedInColumn: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val isNightDim = style.effectiveTheme == HubThemePreset.NIGHT_DIM
@@ -98,15 +99,24 @@ fun PersistentGeminiBottomBar(
         Brush.horizontalGradient(listOf(Color(0xFF4285F4), Color(0xFF9B72CB), Color(0xFFD96570)))
     }
 
-    Row(
-        modifier = modifier
+    val barModifier = if (embeddedInColumn) {
+        // Parent column already applies 24dp horizontal safe-drawing padding; reserve 128dp on left for the 114dp Apps button + 14dp gap
+        modifier
+            .fillMaxWidth()
+            .padding(start = 128.dp)
+    } else {
+        modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(start = 136.dp, end = 24.dp, bottom = 16.dp),
+            .padding(start = 152.dp, end = 24.dp, bottom = 16.dp)
+    }
+
+    Row(
+        modifier = barModifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Center Gemini Assistant Bar
+        // Center Gemini Assistant Bar (46dp baseline aligned with Apps button & Page Switcher)
         Surface(
             onClick = onOpenGeminiOverlay,
             shape = style.pillShape,
@@ -121,12 +131,13 @@ fun PersistentGeminiBottomBar(
             ),
             modifier = Modifier
                 .weight(1f)
-                .widthIn(max = 520.dp),
+                .widthIn(max = 520.dp)
+                .height(46.dp),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -181,11 +192,12 @@ fun PersistentGeminiBottomBar(
 
         Spacer(modifier = Modifier.width(14.dp))
 
-        // Right-aligned Dynamic Page Switcher
+        // Right-aligned Dynamic Page Switcher (46dp baseline match)
         Surface(
             shape = style.controlShape,
             color = if (subtleMode) style.cardBackground.copy(alpha = 0.72f) else style.cardElevated,
             border = BorderStroke(1.dp, style.cardBorder),
+            modifier = Modifier.height(46.dp),
         ) {
             Row(
                 modifier = Modifier
