@@ -672,7 +672,7 @@ fun SmartHubSettingsSheet(
                                     text = if (wake.isDownloadingModel) {
                                         "Downloading Model ${(wake.modelDownloadProgress * 100).toInt()}%..."
                                     } else {
-                                        "Download Offline Voice Model (~40 MB)"
+                                        "1-Tap Setup: Download & Enable (~40 MB)"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = style.accent,
@@ -680,7 +680,7 @@ fun SmartHubSettingsSheet(
                                 )
                             }
                         } else {
-                            // Live Status Strip
+                            // Live Status Strip + Real-Time Mic Level Bar
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -704,6 +704,18 @@ fun SmartHubSettingsSheet(
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (wake.isListening || wake.isTeaching) style.textPrimary else style.textSecondary,
+                                )
+                            }
+
+                            if (wake.isListening) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                LinearProgressIndicator(
+                                    progress = { wake.micLevel.coerceIn(0.03f, 1f) },
+                                    color = Color(0xFF1DB954),
+                                    trackColor = style.cardBorder,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(4.dp),
                                 )
                             }
 
@@ -732,17 +744,17 @@ fun SmartHubSettingsSheet(
 
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = "CUSTOM WAKE PHRASE (TYPE ANY PHRASE OR PICK A PRESET)",
+                                text = "WAKE PHRASE (USE \"HEY HUB\" SO YOUR PHONE IGNORES IT, OR \"HEY GOOGLE\" IF SYSTEM HOTWORD IS OFF)",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = style.textMuted,
-                                letterSpacing = 0.8.sp,
+                                letterSpacing = 0.6.sp,
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                listOf("hey hub", "hey lenovo", "hey jarvis", "computer").forEach { preset ->
+                                listOf("hey hub", "hey google", "hey lenovo", "hey jarvis", "computer").forEach { preset ->
                                     SelectableChip(
                                         label = preset,
                                         selected = wake.wakePhrase.equals(preset, ignoreCase = true),

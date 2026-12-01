@@ -536,7 +536,12 @@ fun SmartHubLauncherScreen(
                 onSetGeminiModel = viewModel::setGeminiModel,
                 onSetGeminiSpeakResponses = viewModel::setGeminiSpeakResponses,
                 onSetGeminiGoogleSearch = viewModel::setGeminiGoogleSearch,
-                onDownloadWakeWordModel = viewModel::downloadWakeWordModel,
+                onDownloadWakeWordModel = {
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                        permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                    }
+                    viewModel.downloadWakeWordModel()
+                },
                 onSetWakeWordEnabled = { enable ->
                     if (enable && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                         permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))

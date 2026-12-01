@@ -174,6 +174,7 @@ class LauncherViewModel(
 
     private val localState = MutableStateFlow(LocalInteractionState())
     private val isForegrounded = MutableStateFlow(false)
+    private val permissionRefreshTick = MutableStateFlow(0)
 
     private val weatherCalendarFlow = combine(
         hubSettingsRepository.settings,
@@ -334,7 +335,8 @@ class LauncherViewModel(
                 systemStatusMonitor.status,
                 wakeWordEngine.state,
                 geminiAssistantRepository.state,
-            ) { foreground, status, wake, gemini ->
+                permissionRefreshTick,
+            ) { foreground, status, wake, gemini, _ ->
                 Quad(foreground, status, wake, gemini)
             }.collect { (foreground, status, wake, gemini) ->
                 val chargingOk = !wake.onlyWhenCharging || status.isCharging
@@ -364,6 +366,7 @@ class LauncherViewModel(
 
     fun onResumed() {
         isForegrounded.value = true
+        permissionRefreshTick.value += 1
         appsRepository.refreshDefaultHomeStatus()
         timerAlarmRepository.refreshNextAlarm()
         mediaRepository.refreshAccessAndSessions()
@@ -383,6 +386,7 @@ class LauncherViewModel(
     }
 
     fun onPermissionsChanged() {
+        permissionRefreshTick.value += 1
         viewModelScope.launch {
             calendarRepository.refreshUpcomingEvents()
             refreshWeatherNow()

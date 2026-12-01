@@ -85,7 +85,7 @@ class WakeWordEngine(
     suspend fun initialize() {
         val prefs = context.wakeWordStore.data.first()
         val enabled = prefs[Keys.ENABLED] ?: false
-        val onlyWhenCharging = prefs[Keys.ONLY_WHEN_CHARGING] ?: true
+        val onlyWhenCharging = prefs[Keys.ONLY_WHEN_CHARGING] ?: false
         val phrase = WakeWordProtocol.normalizePhrase(
             prefs[Keys.WAKE_PHRASE].orEmpty(),
         ).ifBlank { WakeWordState.DEFAULT_WAKE_PHRASE }
@@ -100,7 +100,7 @@ class WakeWordEngine(
                 learnedAliases = aliases,
                 isModelDownloaded = downloaded,
                 statusMessage = when {
-                    !downloaded -> "Download offline voice model (~40 MB) to enable hands-free wake word"
+                    !downloaded -> "Tap Download & Enable (~40 MB) to turn on hands-free voice"
                     enabled -> "Ready for \"$phrase\""
                     else -> "Offline voice model ready"
                 },
@@ -282,16 +282,19 @@ class WakeWordEngine(
 
         result.fold(
             onSuccess = {
+                // Auto-enable immediately once downloaded for effortless 1-tap setup
+                context.wakeWordStore.edit { it[Keys.ENABLED] = true }
                 _state.update {
                     it.copy(
+                        enabled = true,
                         isModelDownloaded = true,
                         isDownloadingModel = false,
                         modelDownloadProgress = 1f,
                         errorMessage = null,
-                        statusMessage = "Offline voice model ready — enable wake word or tap Teach My Voice",
+                        statusMessage = "Voice model ready — listening for \"${it.wakePhrase}\"",
                     )
                 }
-                true to "Offline voice model installed"
+                true to "Offline voice model installed and enabled"
             },
             onFailure = { err ->
                 zipFile.delete()
@@ -360,12 +363,28 @@ class WakeWordEngine(
                 }
 
                 val buffer = ShortArray(2048)
+                var lastMeterMillis = 0L
                 while (isActive) {
                     val read = activeRecorder.read(buffer, 0, buffer.size)
                     if (read <= 0) {
                         delay(20L)
                         continue
                     }
+
+                    // Update live Mic Level Meter ~8x/sec so user can confirm room pickup in Settings
+                    val nowMeter = System.currentTimeMillis()
+                    if (nowMeter - lastMeterMillis >= 120L) {
+                        lastMeterMillis = nowMeter
+                        var sumSq = 0.0
+                        for (i in 0 until read) {
+                            val s = buffer[i].toDouble()
+                            sumSq += s * s
+                        }
+                        val rms = kotlin.math.sqrt(sumSq / read)
+                        val normalizedLevel = ((rms / 6500.0).toFloat()).coerceIn(0f, 1f)
+                        _state.update { it.copy(micLevel = normalizedLevel) }
+                    }
+
                     val isFinal = activeRecognizer.acceptWaveForm(buffer, read)
                     val json = if (isFinal) activeRecognizer.result else activeRecognizer.partialResult
 
@@ -383,11 +402,14 @@ class WakeWordEngine(
                             _state.update {
                                 it.copy(
                                     isListening = false,
+                                    micLevel = 0f,
                                     lastTriggeredAtMillis = now,
                                     statusMessage = "Heard \"$phrase\"!",
                                 )
                             }
                             playWakeChime()
+                            // Give Android Audio HAL 150ms to release the mic cleanly before SpeechRecognizer opens it
+                            delay(150L)
                             withContext(Dispatchers.Main) {
                                 onWakeDetectedCallback?.invoke()
                             }
@@ -400,6 +422,7 @@ class WakeWordEngine(
                     _state.update {
                         it.copy(
                             isListening = false,
+                            micLevel = 0f,
                             errorMessage = err.message ?: "Wake word listener stopped",
                         )
                     }
@@ -408,7 +431,7 @@ class WakeWordEngine(
                 runCatching { recorder?.stop() }
                 runCatching { recorder?.release() }
                 runCatching { recognizer?.close() }
-                _state.update { it.copy(isListening = false) }
+                _state.update { it.copy(isListening = false, micLevel = 0f) }
             }
         }
     }
@@ -419,6 +442,7 @@ class WakeWordEngine(
         _state.update {
             it.copy(
                 isListening = false,
+                micLevel = 0f,
                 statusMessage = statusHint ?: it.statusMessage,
             )
         }

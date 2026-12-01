@@ -99,9 +99,11 @@ class SmartHubVoiceEngine(private val context: Context) {
                     override fun onBeginningOfSpeech() = onStateChanged(true)
                     override fun onRmsChanged(rmsdB: Float) = Unit
                     override fun onBufferReceived(buffer: ByteArray?) = Unit
-                    override fun onEndOfSpeech() = onStateChanged(false)
+                    override fun onEndOfSpeech() = Unit // Keep mic state active until onResults/onError so wake word never steals mic early
 
                     override fun onError(error: Int) {
+                        runCatching { speechRecognizer?.destroy() }
+                        speechRecognizer = null
                         onStateChanged(false)
                         if (error != SpeechRecognizer.ERROR_CLIENT &&
                             error != SpeechRecognizer.ERROR_NO_MATCH
@@ -111,6 +113,8 @@ class SmartHubVoiceEngine(private val context: Context) {
                     }
 
                     override fun onResults(results: Bundle?) {
+                        runCatching { speechRecognizer?.destroy() }
+                        speechRecognizer = null
                         onStateChanged(false)
                         val best = results
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)

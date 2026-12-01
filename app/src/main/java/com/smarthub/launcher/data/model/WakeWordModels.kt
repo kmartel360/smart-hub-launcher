@@ -2,13 +2,14 @@ package com.smarthub.launcher.data.model
 
 data class WakeWordState(
     val enabled: Boolean = false,
-    val onlyWhenCharging: Boolean = true,
+    val onlyWhenCharging: Boolean = false,
     val wakePhrase: String = DEFAULT_WAKE_PHRASE,
     val learnedAliases: List<String> = emptyList(),
     val isModelDownloaded: Boolean = false,
     val isDownloadingModel: Boolean = false,
     val modelDownloadProgress: Float = 0f,
     val isListening: Boolean = false,
+    val micLevel: Float = 0f,
     val isTeaching: Boolean = false,
     val teachStep: Int = 0, // 0..3
     val teachHeardSamples: List<String> = emptyList(),
