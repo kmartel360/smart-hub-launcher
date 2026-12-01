@@ -19,8 +19,8 @@ android {
         applicationId = "com.smarthub.launcher"
         minSdk = 35
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.8.2-offline-voice"
+        versionCode = 13
+        versionName = "0.9.0-wake-word"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -70,6 +70,8 @@ dependencies {
 
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.vosk.android)
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

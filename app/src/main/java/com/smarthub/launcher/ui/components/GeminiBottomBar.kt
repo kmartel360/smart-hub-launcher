@@ -88,6 +88,7 @@ fun PersistentGeminiBottomBar(
     onOpenGeminiOverlay: () -> Unit,
     onStartVoiceMic: () -> Unit,
     pageLabels: List<String> = listOf("Home", if (isMusicPlaying) "Playing" else "Music"),
+    activeWakePhrase: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val isNightDim = style.effectiveTheme == HubThemePreset.NIGHT_DIM
@@ -140,8 +141,19 @@ fun PersistentGeminiBottomBar(
                         tint = if (isNightDim) style.textPrimary else Color(0xFF8AB4F8),
                         modifier = Modifier.size(19.dp),
                     )
+                    if (!activeWakePhrase.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .background(Color(0xFF1DB954), shape = style.pillShape),
+                        )
+                    }
                     Text(
-                        text = "Ask Gemini anything...",
+                        text = if (!activeWakePhrase.isNullOrBlank()) {
+                            "Say \"$activeWakePhrase\" or ask Gemini..."
+                        } else {
+                            "Ask Gemini anything..."
+                        },
                         style = MaterialTheme.typography.bodyLarge,
                         color = style.textSecondary,
                         maxLines = 1,

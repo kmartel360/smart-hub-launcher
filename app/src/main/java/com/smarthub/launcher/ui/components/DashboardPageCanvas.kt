@@ -253,58 +253,34 @@ fun DashboardPageCanvas(
                     .fillMaxHeight(),
             )
 
-            // Right: Clean vertical stack (1-3 cards) or balanced 2x2 if 4+ cards
-            if (companions.size <= 3) {
-                Column(
-                    modifier = Modifier
-                        .weight(0.50f)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-                ) {
-                    companions.forEach { widgetType ->
-                        RenderSingleWidget(
-                            type = widgetType,
-                            status = status,
-                            glance = glance,
-                            showMusicLyrics = showMusicLyrics,
-                            compact = companions.size >= 2,
-                            style = style,
-                            actions = actions,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+            // Right: Clean, consistent, scrollable vertical card stack (never squishes or jumps to 2x2)
+            val orderedCompanions = companions.sortedBy { widget ->
+                when (widget) {
+                    HubWidgetType.WEATHER -> 0
+                    HubWidgetType.GOOGLE_CALENDAR -> 1
+                    HubWidgetType.NOW_PLAYING_COMPACT -> 2
+                    HubWidgetType.TASKS_TIMERS -> 3
+                    else -> 4
                 }
-            } else {
-                val rows = companions.chunked(2)
-                Column(
-                    modifier = Modifier
-                        .weight(0.50f)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    rows.forEach { rowWidgets ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            rowWidgets.forEach { widgetType ->
-                                RenderSingleWidget(
-                                    type = widgetType,
-                                    status = status,
-                                    glance = glance,
-                                    showMusicLyrics = showMusicLyrics,
-                                    compact = true,
-                                    style = style,
-                                    actions = actions,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(),
-                                )
-                            }
-                        }
-                    }
+            }
+            Column(
+                modifier = Modifier
+                    .weight(0.50f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+            ) {
+                orderedCompanions.forEach { widgetType ->
+                    RenderSingleWidget(
+                        type = widgetType,
+                        status = status,
+                        glance = glance,
+                        showMusicLyrics = showMusicLyrics,
+                        compact = orderedCompanions.size >= 2,
+                        style = style,
+                        actions = actions,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }

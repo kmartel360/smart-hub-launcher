@@ -19,6 +19,7 @@ import com.smarthub.launcher.data.TasksStore
 import com.smarthub.launcher.data.TimerAlarmRepository
 import com.smarthub.launcher.data.WeatherRepository
 import com.smarthub.launcher.voice.SmartHubVoiceEngine
+import com.smarthub.launcher.voice.WakeWordEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -81,6 +82,9 @@ class SmartHubApplication : Application() {
     lateinit var voiceEngine: SmartHubVoiceEngine
         private set
 
+    lateinit var wakeWordEngine: WakeWordEngine
+        private set
+
     override fun onCreate() {
         super.onCreate()
         appsRepository = AppsRepository(applicationContext, applicationScope)
@@ -102,11 +106,13 @@ class SmartHubApplication : Application() {
         voiceEngine = SmartHubVoiceEngine(applicationContext).apply {
             setSpeakingListener { speaking -> geminiAssistantRepository.updateSpeakingStatus(speaking) }
         }
+        wakeWordEngine = WakeWordEngine(applicationContext, applicationScope)
 
         applicationScope.launch { smartHomeRepository.initializeAndRefresh() }
         applicationScope.launch { spotifyConnectRepository.initializeAndRefresh() }
         applicationScope.launch { geminiAssistantRepository.initialize() }
         applicationScope.launch { appUpdateRepository.initialize() }
+        applicationScope.launch { wakeWordEngine.initialize() }
         startBackgroundRefreshLoops()
     }
 

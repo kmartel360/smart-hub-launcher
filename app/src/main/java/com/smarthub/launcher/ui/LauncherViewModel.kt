@@ -53,8 +53,10 @@ import com.smarthub.launcher.data.model.SpotifyConnectState
 import com.smarthub.launcher.data.model.SpotifyRemoteTrack
 import com.smarthub.launcher.data.model.SurfaceStyle
 import com.smarthub.launcher.data.model.SystemStatus
+import com.smarthub.launcher.data.model.WakeWordState
 import com.smarthub.launcher.data.model.WeatherSnapshot
 import com.smarthub.launcher.voice.SmartHubVoiceEngine
+import com.smarthub.launcher.voice.WakeWordEngine
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,6 +86,7 @@ data class GlanceDataState(
     val smartHome: SmartHomeState = SmartHomeState(),
     val gemini: GeminiUiState = GeminiUiState(),
     val appUpdate: AppUpdateState = AppUpdateState(),
+    val wakeWord: WakeWordState = WakeWordState(),
 )
 
 data class LauncherUiState(
@@ -153,9 +156,11 @@ class LauncherViewModel(
     private val geminiAssistantRepository: GeminiAssistantRepository,
     private val appUpdateRepository: AppUpdateRepository,
     private val voiceEngine: SmartHubVoiceEngine,
+    private val wakeWordEngine: WakeWordEngine,
 ) : ViewModel() {
 
     private val localState = MutableStateFlow(LocalInteractionState())
+    private val isForegrounded = MutableStateFlow(false)
 
     private val weatherCalendarFlow = combine(
         hubSettingsRepository.settings,
@@ -193,9 +198,12 @@ class LauncherViewModel(
             combine(
                 geminiAssistantRepository.state,
                 appUpdateRepository.state,
-            ) { geminiState, updateState -> geminiState to updateState },
-        ) { mediaState, lyricsState, spotifyState, smartHomeState, geminiAndUpdate ->
-            Quint(mediaState, lyricsState, spotifyState, smartHomeState, geminiAndUpdate)
+                wakeWordEngine.state,
+            ) { geminiState, updateState, wakeState ->
+                Triple(geminiState, updateState, wakeState)
+            },
+        ) { mediaState, lyricsState, spotifyState, smartHomeState, extrasTriple ->
+            Quint(mediaState, lyricsState, spotifyState, smartHomeState, extrasTriple)
         },
     ) { base, hasCalPerm, tasks, timing, mediaExtras ->
         base.copy(
@@ -211,6 +219,7 @@ class LauncherViewModel(
             smartHome = mediaExtras.fourth,
             gemini = mediaExtras.fifth.first,
             appUpdate = mediaExtras.fifth.second,
+            wakeWord = mediaExtras.fifth.third,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -294,9 +303,50 @@ class LauncherViewModel(
                 }
             }
         }
+
+        // Trigger Smart Hub voice mic automatically whenever the custom wake word is heard
+        wakeWordEngine.setOnWakeDetectedListener {
+            toggleVoiceListening()
+        }
+
+        // Reactive Wake Word coordinator: auto-starts when foregrounded & docked (or always-on),
+        // and yields microphone cleanly whenever command mic, TTS speech, or Teaching is active.
+        viewModelScope.launch {
+            combine(
+                isForegrounded,
+                systemStatusMonitor.status,
+                wakeWordEngine.state,
+                geminiAssistantRepository.state,
+            ) { foreground, status, wake, gemini ->
+                Quad(foreground, status, wake, gemini)
+            }.collect { (foreground, status, wake, gemini) ->
+                val chargingOk = !wake.onlyWhenCharging || status.isCharging
+                val shouldListen = foreground &&
+                    wake.enabled &&
+                    wake.isModelDownloaded &&
+                    chargingOk &&
+                    !wake.isTeaching &&
+                    !gemini.isListening &&
+                    !gemini.isSpeaking &&
+                    !gemini.isThinking &&
+                    wakeWordEngine.hasAudioPermission()
+
+                if (shouldListen && !wake.isListening) {
+                    wakeWordEngine.startListening()
+                } else if (!shouldListen && wake.isListening) {
+                    val hint = when {
+                        !wake.enabled -> "Wake word disabled"
+                        !chargingOk -> "Paused (connect charger or disable charging-only)"
+                        else -> null
+                    }
+                    wakeWordEngine.stopListening(hint)
+                }
+            }
+        }
     }
 
     fun onResumed() {
+        isForegrounded.value = true
         appsRepository.refreshDefaultHomeStatus()
         timerAlarmRepository.refreshNextAlarm()
         mediaRepository.refreshAccessAndSessions()
@@ -310,6 +360,8 @@ class LauncherViewModel(
     }
 
     fun onPaused() {
+        isForegrounded.value = false
+        wakeWordEngine.stopListening()
         ambientLightMonitor.stop()
     }
 
@@ -455,6 +507,7 @@ class LauncherViewModel(
             geminiAssistantRepository.updateVoiceStatus(isListening = false)
             return
         }
+        wakeWordEngine.stopListening()
         openGeminiOverlay()
         voiceEngine.startListening(
             onPartial = { partial ->
@@ -983,19 +1036,31 @@ class LauncherViewModel(
     }
 
     fun setShowWeather(show: Boolean) {
-        viewModelScope.launch { hubSettingsRepository.setShowWeather(show) }
+        viewModelScope.launch {
+            hubSettingsRepository.setShowWeather(show)
+            dashboardPagesRepository.setHomePageWidgetEnabled(HubWidgetType.WEATHER, show)
+        }
     }
 
     fun setShowCalendar(show: Boolean) {
-        viewModelScope.launch { hubSettingsRepository.setShowCalendar(show) }
+        viewModelScope.launch {
+            hubSettingsRepository.setShowCalendar(show)
+            dashboardPagesRepository.setHomePageWidgetEnabled(HubWidgetType.GOOGLE_CALENDAR, show)
+        }
     }
 
     fun setShowTasks(show: Boolean) {
-        viewModelScope.launch { hubSettingsRepository.setShowTasks(show) }
+        viewModelScope.launch {
+            hubSettingsRepository.setShowTasks(show)
+            dashboardPagesRepository.setHomePageWidgetEnabled(HubWidgetType.TASKS_TIMERS, show)
+        }
     }
 
     fun setShowMedia(show: Boolean) {
-        viewModelScope.launch { hubSettingsRepository.setShowMedia(show) }
+        viewModelScope.launch {
+            hubSettingsRepository.setShowMedia(show)
+            dashboardPagesRepository.setHomePageWidgetEnabled(HubWidgetType.NOW_PLAYING_COMPACT, show)
+        }
     }
 
     fun setShowTimerAlarmPill(show: Boolean) {
@@ -1003,7 +1068,22 @@ class LauncherViewModel(
     }
 
     fun setClockOnly() {
-        viewModelScope.launch { hubSettingsRepository.setClockOnly() }
+        viewModelScope.launch {
+            hubSettingsRepository.setClockOnly()
+            dashboardPagesRepository.setHomePageClockOnly()
+            showFeedback("Switched Home & Ambient to Pure Clock-Only")
+        }
+    }
+
+    fun restoreHomeDefaultWidgets() {
+        viewModelScope.launch {
+            hubSettingsRepository.setShowWeather(true)
+            hubSettingsRepository.setShowCalendar(true)
+            hubSettingsRepository.setShowTasks(false)
+            hubSettingsRepository.setShowMedia(false)
+            dashboardPagesRepository.restoreHomePageDefaultWidgets()
+            showFeedback("Restored Clock + Weather + Calendar on Home")
+        }
     }
 
     fun setUseFahrenheit(useFahrenheit: Boolean) {
@@ -1298,6 +1378,12 @@ class LauncherViewModel(
     fun savePage(page: DashboardPage) {
         viewModelScope.launch {
             dashboardPagesRepository.updatePage(page)
+            if (page.id == "page_home") {
+                hubSettingsRepository.setShowWeather(HubWidgetType.WEATHER in page.widgets)
+                hubSettingsRepository.setShowCalendar(HubWidgetType.GOOGLE_CALENDAR in page.widgets)
+                hubSettingsRepository.setShowTasks(HubWidgetType.TASKS_TIMERS in page.widgets)
+                hubSettingsRepository.setShowMedia(HubWidgetType.NOW_PLAYING_COMPACT in page.widgets)
+            }
             showFeedback("Saved \"${page.title}\" layout")
         }
     }
@@ -1322,6 +1408,10 @@ class LauncherViewModel(
     fun resetDefaultPages() {
         viewModelScope.launch {
             dashboardPagesRepository.resetDefaults()
+            hubSettingsRepository.setShowWeather(true)
+            hubSettingsRepository.setShowCalendar(true)
+            hubSettingsRepository.setShowTasks(false)
+            hubSettingsRepository.setShowMedia(false)
             showFeedback("Restored Home, Music & Smart Home default pages")
         }
     }
@@ -1430,6 +1520,53 @@ class LauncherViewModel(
         }
     }
 
+    // Custom & Teachable Offline Wake Word (Vosk)
+    fun downloadWakeWordModel() {
+        viewModelScope.launch {
+            val (_, msg) = wakeWordEngine.downloadOfflineModel()
+            showFeedback(msg)
+        }
+    }
+
+    fun setWakeWordEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            wakeWordEngine.setEnabled(enabled)
+            if (enabled) {
+                showFeedback("Hands-free wake word enabled")
+            } else {
+                showFeedback("Hands-free wake word disabled")
+            }
+        }
+    }
+
+    fun setWakeWordOnlyWhenCharging(onlyWhenCharging: Boolean) {
+        viewModelScope.launch { wakeWordEngine.setOnlyWhenCharging(onlyWhenCharging) }
+    }
+
+    fun saveWakeWordPhrase(phrase: String) {
+        viewModelScope.launch {
+            val (_, msg) = wakeWordEngine.saveWakePhrase(phrase)
+            showFeedback(msg)
+        }
+    }
+
+    fun startTeachingWakeWord() {
+        wakeWordEngine.startTeachingWakeWord { resultMsg ->
+            showFeedback(resultMsg)
+        }
+    }
+
+    fun cancelTeachingWakeWord() {
+        wakeWordEngine.cancelTeaching()
+    }
+
+    fun clearLearnedWakeAliases() {
+        viewModelScope.launch {
+            wakeWordEngine.clearLearnedAliases()
+            showFeedback("Cleared learned voice variants")
+        }
+    }
+
     private fun showFeedback(message: String) {
         localState.update { it.copy(feedbackMessage = message) }
     }
@@ -1467,6 +1604,7 @@ class LauncherViewModel(
         private val geminiAssistantRepository: GeminiAssistantRepository,
         private val appUpdateRepository: AppUpdateRepository,
         private val voiceEngine: SmartHubVoiceEngine,
+        private val wakeWordEngine: WakeWordEngine,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1488,6 +1626,7 @@ class LauncherViewModel(
                 geminiAssistantRepository = geminiAssistantRepository,
                 appUpdateRepository = appUpdateRepository,
                 voiceEngine = voiceEngine,
+                wakeWordEngine = wakeWordEngine,
             ) as T
         }
     }

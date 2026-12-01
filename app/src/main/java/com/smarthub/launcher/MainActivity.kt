@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
             geminiAssistantRepository = app.geminiAssistantRepository,
             appUpdateRepository = app.appUpdateRepository,
             voiceEngine = app.voiceEngine,
+            wakeWordEngine = app.wakeWordEngine,
         )
     }
 

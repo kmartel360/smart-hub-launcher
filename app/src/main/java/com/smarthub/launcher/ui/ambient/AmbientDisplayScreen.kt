@@ -152,7 +152,7 @@ fun AmbientDisplayScreen(
     val (clockText, amPmText) = status.displayTime(settings.use24HourOverride)
 
     val activeMediaSession = if (settings.showMediaWidget) glance.media.activeSession else null
-    val isMusicPlaying = glance.media.activeSession?.isPlaying == true
+    val isMusicPlaying = settings.showMediaWidget && glance.media.activeSession?.isPlaying == true
     val activeSideWidgetCount = listOf(
         settings.showWeatherWidget,
         settings.showCalendarWidget,

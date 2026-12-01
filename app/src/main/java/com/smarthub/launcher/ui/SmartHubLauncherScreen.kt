@@ -382,6 +382,7 @@ fun SmartHubLauncherScreen(
                 style = homeStyle,
                 subtleMode = false,
                 pageLabels = pages.map { it.title },
+                activeWakePhrase = state.glance.wakeWord.takeIf { it.isListening }?.wakePhrase,
                 onSelectPage = { target ->
                     coroutineScope.launch { pagerState.animateScrollToPage(target) }
                 },
@@ -483,6 +484,24 @@ fun SmartHubLauncherScreen(
                 onSetGeminiModel = viewModel::setGeminiModel,
                 onSetGeminiSpeakResponses = viewModel::setGeminiSpeakResponses,
                 onSetGeminiGoogleSearch = viewModel::setGeminiGoogleSearch,
+                onDownloadWakeWordModel = viewModel::downloadWakeWordModel,
+                onSetWakeWordEnabled = { enable ->
+                    if (enable && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                        permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                    }
+                    viewModel.setWakeWordEnabled(enable)
+                },
+                onSetWakeWordOnlyWhenCharging = viewModel::setWakeWordOnlyWhenCharging,
+                onSaveWakeWordPhrase = viewModel::saveWakeWordPhrase,
+                onStartTeachingWakeWord = {
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                        permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                    } else {
+                        viewModel.startTeachingWakeWord()
+                    }
+                },
+                onCancelTeachingWakeWord = viewModel::cancelTeachingWakeWord,
+                onClearLearnedWakeAliases = viewModel::clearLearnedWakeAliases,
                 onSaveUpdateConfig = viewModel::saveAppUpdateConfig,
                 onCheckForUpdates = viewModel::checkForAppUpdates,
                 onDownloadAndInstallUpdate = viewModel::downloadAndInstallUpdate,

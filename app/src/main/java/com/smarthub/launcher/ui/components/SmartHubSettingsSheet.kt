@@ -3,6 +3,7 @@ package com.smarthub.launcher.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -104,6 +105,13 @@ fun SmartHubSettingsSheet(
     onSetGeminiModel: (GeminiModelOption) -> Unit,
     onSetGeminiSpeakResponses: (Boolean) -> Unit,
     onSetGeminiGoogleSearch: (Boolean) -> Unit,
+    onDownloadWakeWordModel: () -> Unit,
+    onSetWakeWordEnabled: (Boolean) -> Unit,
+    onSetWakeWordOnlyWhenCharging: (Boolean) -> Unit,
+    onSaveWakeWordPhrase: (String) -> Unit,
+    onStartTeachingWakeWord: () -> Unit,
+    onCancelTeachingWakeWord: () -> Unit,
+    onClearLearnedWakeAliases: () -> Unit,
     onSaveUpdateConfig: (String, String) -> Unit,
     onCheckForUpdates: () -> Unit,
     onDownloadAndInstallUpdate: () -> Unit,
@@ -135,11 +143,19 @@ fun SmartHubSettingsSheet(
     var updateTokenDraft by remember(glance.appUpdate.githubToken) {
         mutableStateOf(glance.appUpdate.githubToken)
     }
+    var wakePhraseDraft by remember(glance.wakeWord.wakePhrase) {
+        mutableStateOf(glance.wakeWord.wakePhrase)
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.92f))
+            .background(Color.Black.copy(alpha = 0.94f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            )
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 32.dp, vertical = 20.dp),
     ) {
@@ -182,6 +198,37 @@ fun SmartHubSettingsSheet(
                                 color = style.accent,
                             )
                         }
+                    }
+                    Surface(
+                        onClick = {
+                            if (glance.appUpdate.isUpdateAvailable && !glance.appUpdate.isDownloading) {
+                                onDownloadAndInstallUpdate()
+                            } else {
+                                onCheckForUpdates()
+                            }
+                        },
+                        shape = style.pillShape,
+                        color = if (glance.appUpdate.isUpdateAvailable) {
+                            Color(0xFF1DB954).copy(alpha = 0.22f)
+                        } else {
+                            style.chipBackground
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (glance.appUpdate.isUpdateAvailable) Color(0xFF1DB954).copy(alpha = 0.7f) else style.cardBorder,
+                        ),
+                    ) {
+                        Text(
+                            text = when {
+                                glance.appUpdate.isDownloading -> "Downloading ${(glance.appUpdate.downloadProgress * 100).toInt()}%"
+                                glance.appUpdate.isUpdateAvailable -> "Update to ${glance.appUpdate.latestRelease?.tagName ?: "Latest"}"
+                                glance.appUpdate.isChecking -> "Checking GitHub..."
+                                else -> "v${glance.appUpdate.currentVersionName} · Check GitHub"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = style.textPrimary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
                     }
                 }
 
@@ -260,26 +307,53 @@ fun SmartHubSettingsSheet(
                         }
                     }
 
-                    SettingsSectionCard(title = "AMBIENT MODE WIDGETS", style = style) {
+                    SettingsSectionCard(title = "HOME & AMBIENT WIDGETS", style = style) {
+                        val isPureClockOnly = !settings.showWeatherWidget &&
+                            !settings.showCalendarWidget &&
+                            !settings.showTasksWidget &&
+                            !settings.showMediaWidget
                         ToggleRow("Weather Card", settings.showWeatherWidget, style, onSetShowWeather)
                         ToggleRow("Google Calendar (Up Next)", settings.showCalendarWidget, style, onSetShowCalendar)
                         ToggleRow("Tasks & Reminders", settings.showTasksWidget, style, onSetShowTasks)
-                        ToggleRow("Now Playing (Auto-appear)", settings.showMediaWidget, style, onSetShowMedia)
+                        ToggleRow("Now Playing (Compact Card)", settings.showMediaWidget, style, onSetShowMedia)
                         ToggleRow("Next Alarm & Active Timer Pills", settings.showTimerAlarmPill, style, onSetShowTimerPill)
 
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Surface(
-                            onClick = onClockOnlyPreset,
-                            shape = style.controlShape,
-                            color = style.chipBackground,
-                            border = BorderStroke(1.dp, style.cardBorder),
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                text = "Switch to Pure Clock-Only (Centered)",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = style.textPrimary,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            )
+                            Surface(
+                                onClick = onClockOnlyPreset,
+                                shape = style.controlShape,
+                                color = if (isPureClockOnly) style.accent else style.chipBackground,
+                                border = BorderStroke(1.dp, if (isPureClockOnly) style.accent else style.cardBorder),
+                            ) {
+                                Text(
+                                    text = if (isPureClockOnly) "Pure Clock-Only (Active)" else "Pure Clock-Only (Centered)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (isPureClockOnly) Color.Black else style.textPrimary,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                )
+                            }
+                            if (isPureClockOnly) {
+                                Surface(
+                                    onClick = {
+                                        onSetShowWeather(true)
+                                        onSetShowCalendar(true)
+                                    },
+                                    shape = style.controlShape,
+                                    color = style.chipBackground,
+                                    border = BorderStroke(1.dp, style.cardBorder),
+                                ) {
+                                    Text(
+                                        text = "Restore Clock + Weather + Calendar",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = style.textPrimary,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -551,6 +625,225 @@ fun SmartHubSettingsSheet(
                             style = style,
                             onCheckedChange = onSetGeminiGoogleSearch,
                         )
+                    }
+
+                    SettingsSectionCard(title = "HANDS-FREE WAKE WORD (CUSTOM & TEACHABLE)", style = style) {
+                        val wake = glance.wakeWord
+                        Text(
+                            text = "Say a custom phrase (like \"hey hub\") so this tablet answers directly without your phone in your pocket hijacking \"Hey Google\". 100% offline, zero API keys.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = style.textSecondary,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        if (!wake.isModelDownloaded) {
+                            Text(
+                                text = "One-time setup: download the ~40 MB offline English voice model into tablet storage.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = style.textMuted,
+                            )
+                            if (wake.isDownloadingModel) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                LinearProgressIndicator(
+                                    progress = { wake.modelDownloadProgress.coerceIn(0f, 1f) },
+                                    color = style.accent,
+                                    trackColor = style.cardBorder,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            if (!wake.errorMessage.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = wake.errorMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = style.accentWarm,
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Surface(
+                                onClick = { if (!wake.isDownloadingModel) onDownloadWakeWordModel() },
+                                shape = style.controlShape,
+                                color = style.accent.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, style.cardBorderActive),
+                            ) {
+                                Text(
+                                    text = if (wake.isDownloadingModel) {
+                                        "Downloading Model ${(wake.modelDownloadProgress * 100).toInt()}%..."
+                                    } else {
+                                        "Download Offline Voice Model (~40 MB)"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = style.accent,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                )
+                            }
+                        } else {
+                            // Live Status Strip
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                val dotColor = when {
+                                    wake.isTeaching -> style.accentWarm
+                                    wake.isListening -> Color(0xFF1DB954)
+                                    wake.enabled -> style.accent
+                                    else -> style.textMuted
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .background(dotColor, shape = style.pillShape),
+                                )
+                                Text(
+                                    text = wake.statusMessage ?: if (wake.isListening) {
+                                        "Listening for \"${wake.wakePhrase}\"..."
+                                    } else {
+                                        "Ready"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (wake.isListening || wake.isTeaching) style.textPrimary else style.textSecondary,
+                                )
+                            }
+
+                            if (!wake.errorMessage.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = wake.errorMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = style.accentWarm,
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+                            ToggleRow(
+                                label = "Enable Hands-Free Wake Word",
+                                checked = wake.enabled,
+                                style = style,
+                                onCheckedChange = onSetWakeWordEnabled,
+                            )
+                            ToggleRow(
+                                label = "Only Listen While Charging / Docked",
+                                checked = wake.onlyWhenCharging,
+                                style = style,
+                                onCheckedChange = onSetWakeWordOnlyWhenCharging,
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "CUSTOM WAKE PHRASE (TYPE ANY PHRASE OR PICK A PRESET)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = style.textMuted,
+                                letterSpacing = 0.8.sp,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf("hey hub", "hey lenovo", "hey jarvis", "computer").forEach { preset ->
+                                    SelectableChip(
+                                        label = preset,
+                                        selected = wake.wakePhrase.equals(preset, ignoreCase = true),
+                                        style = style,
+                                        onClick = {
+                                            wakePhraseDraft = preset
+                                            onSaveWakeWordPhrase(preset)
+                                        },
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedTextField(
+                                    value = wakePhraseDraft,
+                                    onValueChange = { wakePhraseDraft = it },
+                                    singleLine = true,
+                                    label = { Text("Wake Phrase") },
+                                    placeholder = { Text("e.g. hey hub") },
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = style.textPrimary,
+                                        unfocusedTextColor = style.textPrimary,
+                                        focusedBorderColor = style.cardBorderActive,
+                                        unfocusedBorderColor = style.cardBorder,
+                                        focusedLabelColor = style.accent,
+                                        unfocusedLabelColor = style.textMuted,
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Surface(
+                                    onClick = { onSaveWakeWordPhrase(wakePhraseDraft) },
+                                    shape = style.controlShape,
+                                    color = style.accent,
+                                ) {
+                                    Text(
+                                        text = "Save",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Color.Black,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Surface(
+                                    onClick = {
+                                        if (wake.isTeaching) onCancelTeachingWakeWord()
+                                        else onStartTeachingWakeWord()
+                                    },
+                                    shape = style.controlShape,
+                                    color = if (wake.isTeaching) {
+                                        style.accentWarm.copy(alpha = 0.2f)
+                                    } else {
+                                        Color(0xFF1DB954).copy(alpha = 0.18f)
+                                    },
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (wake.isTeaching) style.accentWarm.copy(alpha = 0.65f) else Color(0xFF1DB954).copy(alpha = 0.65f),
+                                    ),
+                                ) {
+                                    Text(
+                                        text = if (wake.isTeaching) {
+                                            "Cancel Teaching (${wake.teachStep}/3)"
+                                        } else {
+                                            "Teach My Voice (Say \"${wake.wakePhrase}\" 3×)"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = style.textPrimary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    )
+                                }
+                                if (wake.learnedAliases.isNotEmpty()) {
+                                    Surface(
+                                        onClick = onClearLearnedWakeAliases,
+                                        shape = style.controlShape,
+                                        color = style.chipBackground,
+                                        border = BorderStroke(1.dp, style.cardBorder),
+                                    ) {
+                                        Text(
+                                            text = "Clear ${wake.learnedAliases.size} Learned",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = style.textMuted,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            if (wake.learnedAliases.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Learned voice variants: ${wake.learnedAliases.joinToString(", ")}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = style.textMuted,
+                                )
+                            }
+                        }
                     }
 
                     SettingsSectionCard(title = "SMART HOME PROVIDER (HOME ASSISTANT / GOOGLE HOME)", style = style) {
@@ -1236,7 +1529,8 @@ private fun ToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp),
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {

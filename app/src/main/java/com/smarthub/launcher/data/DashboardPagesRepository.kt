@@ -100,6 +100,74 @@ class DashboardPagesRepository(private val context: Context) {
         }
     }
 
+    /**
+     * Keeps the primary Home page (`page_home`) in sync with Settings widget toggles
+     * (Weather, Calendar, Tasks, Now Playing).
+     */
+    suspend fun setHomePageWidgetEnabled(widget: HubWidgetType, enabled: Boolean) {
+        context.dashboardPagesStore.edit { editable ->
+            val current = DashboardPagesLogic.decodePages(editable[pagesJsonKey].orEmpty())
+            val next = current.mapIndexed { idx, page ->
+                if (page.id == "page_home" || idx == 0) {
+                    val base = if (HubWidgetType.CLOCK_HERO in page.widgets) {
+                        page.widgets
+                    } else {
+                        listOf(HubWidgetType.CLOCK_HERO) + page.widgets
+                    }
+                    val updatedWidgets = if (enabled) {
+                        if (widget in base) base else base + widget
+                    } else {
+                        base.filterNot { it == widget }.ifEmpty { listOf(HubWidgetType.CLOCK_HERO) }
+                    }
+                    page.copy(widgets = updatedWidgets)
+                } else {
+                    page
+                }
+            }
+            editable[pagesJsonKey] = DashboardPagesLogic.encodePages(next)
+        }
+    }
+
+    /**
+     * Switches the primary Home page to Pure Clock-Only (centered hero clock).
+     */
+    suspend fun setHomePageClockOnly() {
+        context.dashboardPagesStore.edit { editable ->
+            val current = DashboardPagesLogic.decodePages(editable[pagesJsonKey].orEmpty())
+            val next = current.mapIndexed { idx, page ->
+                if (page.id == "page_home" || idx == 0) {
+                    page.copy(widgets = listOf(HubWidgetType.CLOCK_HERO))
+                } else {
+                    page
+                }
+            }
+            editable[pagesJsonKey] = DashboardPagesLogic.encodePages(next)
+        }
+    }
+
+    /**
+     * Restores the primary Home page to the default Clock + Weather + Calendar layout.
+     */
+    suspend fun restoreHomePageDefaultWidgets() {
+        context.dashboardPagesStore.edit { editable ->
+            val current = DashboardPagesLogic.decodePages(editable[pagesJsonKey].orEmpty())
+            val next = current.mapIndexed { idx, page ->
+                if (page.id == "page_home" || idx == 0) {
+                    page.copy(
+                        widgets = listOf(
+                            HubWidgetType.CLOCK_HERO,
+                            HubWidgetType.WEATHER,
+                            HubWidgetType.GOOGLE_CALENDAR,
+                        ),
+                    )
+                } else {
+                    page
+                }
+            }
+            editable[pagesJsonKey] = DashboardPagesLogic.encodePages(next)
+        }
+    }
+
     suspend fun addPage(title: String, initialWidgets: List<HubWidgetType>): DashboardPage {
         val created = DashboardPage(
             id = "page_${UUID.randomUUID().toString().take(8)}",
