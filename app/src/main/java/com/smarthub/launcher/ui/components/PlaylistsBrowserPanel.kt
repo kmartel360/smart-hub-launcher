@@ -87,13 +87,10 @@ fun PlaylistsBrowserPanel(
     var expandedYouTubePlaylistId by remember { mutableStateOf<String?>(null) }
 
     val combinedPlaylists = remember(defaultService, customPlaylists, googleAccount.youtubePlaylists, spotifyConnect.playlists) {
-        val primaryCustom = customPlaylists.filter { it.service == defaultService }
-        val otherCustom = customPlaylists.filterNot { it.service == defaultService }
+        val matchingCustom = customPlaylists.filter { it.service == defaultService }
         when (defaultService) {
-            DefaultMusicService.YOUTUBE_MUSIC ->
-                googleAccount.youtubePlaylists + primaryCustom + spotifyConnect.playlists + otherCustom
-            DefaultMusicService.SPOTIFY ->
-                spotifyConnect.playlists + primaryCustom + googleAccount.youtubePlaylists + otherCustom
+            DefaultMusicService.YOUTUBE_MUSIC -> googleAccount.youtubePlaylists + matchingCustom
+            DefaultMusicService.SPOTIFY -> spotifyConnect.playlists + matchingCustom
         }
     }
 

@@ -257,7 +257,7 @@ class LauncherViewModel(
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
+        started = SharingStarted.Eagerly,
         initialValue = GlanceDataState(),
     )
 
@@ -313,7 +313,7 @@ class LauncherViewModel(
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
+        started = SharingStarted.Eagerly,
         initialValue = LauncherUiState(),
     )
 
@@ -1524,6 +1524,13 @@ class LauncherViewModel(
 
         localState.update { it.copy(showMusicSourcesDashboard = false) }
 
+        // 1. Try silent in-background MediaController playback first (never leaves Glass Horizon!)
+        if (mediaRepository.playInBackgroundViaController(targetPackage = resolvedPkg, query = query)) {
+            requestMusicPage()
+            return true to label
+        }
+
+        // 2. If Spotify Connect is signed in, play directly on tablet via Web API
         if (resolvedPkg == MediaSourceApp.SPOTIFY.packageName &&
             spotifyConnectRepository.state.value.isConnected
         ) {
@@ -1537,12 +1544,13 @@ class LauncherViewModel(
             }
         }
 
+        // 3. Cold-start fallback when the music service has no active session yet
         val launched = mediaRepository.playFromSearch(query, resolvedPkg)
         if (launched) {
-            // Give YouTube Music / Spotify ~2.4s to start audio, then bring Smart Hub's Music Stage back to front
             viewModelScope.launch {
-                kotlinx.coroutines.delay(2_400L)
+                kotlinx.coroutines.delay(2_200L)
                 mediaRepository.returnToSmartHubMusicStage()
+                mediaRepository.refreshAccessAndSessions()
             }
         }
         return launched to label
@@ -1575,10 +1583,13 @@ class LauncherViewModel(
         val pkg = track.sourceApp.packageName.ifBlank {
             uiState.value.glance.settings.defaultMusicService.packageName
         }
-        if (mediaRepository.playFromSearch(query, pkg)) {
-            showFeedback("Playing \"${track.title}\"")
-        } else {
-            showFeedback("Unable to replay \"${track.title}\"")
+        viewModelScope.launch {
+            val (ok, label) = playMusicSmartly(query, pkg)
+            if (ok) {
+                showFeedback("Playing \"${track.title}\" on $label")
+            } else {
+                showFeedback("Unable to replay \"${track.title}\"")
+            }
         }
     }
 
@@ -1696,14 +1707,44 @@ class LauncherViewModel(
                 }
             }
 
-            val opened = mediaRepository.openPlaylist(
-                name = playlist.name,
-                uriOrUrl = playlist.uriOrUrl,
-                service = playlist.service,
-            )
+            // For synced YouTube Music playlists, resolve the first track's watch?v=...&list=... URL
+            // so YouTube Music actually starts playing instead of sitting on a static playlist screen!
+            var playableUri = playlist.uriOrUrl
+            if (playlist.service == DefaultMusicService.YOUTUBE_MUSIC && playlist.youtubePlaylistId != null) {
+                val tracks = googleAccountRepository.loadTracksForPlaylist(playlist.youtubePlaylistId)
+                tracks.firstOrNull()?.watchUrl?.let { playableUri = it }
+            }
+
+            // Try silent background MediaController playback first (stays 100% inside Glass Horizon!)
+            if (mediaRepository.playInBackgroundViaController(
+                    targetPackage = playlist.service.packageName,
+                    query = playlist.name,
+                    uri = playableUri,
+                    isPlaylist = true,
+                )
+            ) {
+                showFeedback("Playing \"${playlist.name}\" on ${playlist.service.displayName}")
+                return@launch
+            }
+
+            // Cold-start fallback when YouTube Music / Spotify doesn't have an active session yet
+            val resolvedWatchUri = playableUri
+            val opened = if (playlist.service == DefaultMusicService.YOUTUBE_MUSIC &&
+                resolvedWatchUri != null &&
+                resolvedWatchUri.contains("/watch?v=")
+            ) {
+                mediaRepository.openYouTubeMusicTrack(resolvedWatchUri, playlist.name)
+            } else {
+                mediaRepository.openPlaylist(
+                    name = playlist.name,
+                    uriOrUrl = playableUri,
+                    service = playlist.service,
+                )
+            }
             if (opened) {
                 showFeedback("Starting \"${playlist.name}\" on ${playlist.service.displayName}")
                 kotlinx.coroutines.delay(2_200L)
+                mediaRepository.returnToSmartHubMusicStage()
                 mediaRepository.refreshAccessAndSessions()
             } else {
                 showFeedback("${playlist.service.displayName} is not installed on this tablet")
@@ -1772,11 +1813,24 @@ class LauncherViewModel(
     }
 
     fun playYouTubeTrack(track: YouTubePlaylistTrack) {
+        val searchQuery = listOf(track.title, track.artistOrChannel).filter { it.isNotBlank() }.joinToString(" ")
+        if (mediaRepository.playInBackgroundViaController(
+                targetPackage = MediaSourceApp.YOUTUBE_MUSIC.packageName,
+                query = searchQuery,
+                uri = track.watchUrl,
+                isPlaylist = false,
+            )
+        ) {
+            showFeedback("Playing \"${track.title}\" on YouTube Music")
+            return
+        }
+
         val opened = mediaRepository.openYouTubeMusicTrack(track.watchUrl, track.title)
         if (opened) {
             showFeedback("Starting \"${track.title}\" on YouTube Music")
             viewModelScope.launch {
                 kotlinx.coroutines.delay(2_200L)
+                mediaRepository.returnToSmartHubMusicStage()
                 mediaRepository.refreshAccessAndSessions()
             }
         } else {

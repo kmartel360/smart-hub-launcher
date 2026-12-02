@@ -12,6 +12,7 @@ import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -403,6 +404,52 @@ class MediaRepository(private val context: Context) {
         }
         dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
         return true
+    }
+
+    /**
+     * Attempts to start a specific URI (e.g. YouTube Music `watch?v=...&list=...`) or search query
+     * directly on an active MediaController in the background WITHOUT launching the music app's UI.
+     */
+    fun playInBackgroundViaController(
+        targetPackage: String,
+        query: String? = null,
+        uri: String? = null,
+        isPlaylist: Boolean = false,
+    ): Boolean {
+        val controller = activeControllers.firstOrNull { it.packageName == targetPackage } ?: return false
+        val actions = controller.playbackState?.actions ?: 0L
+        val extras = Bundle().apply {
+            if (isPlaylist && !query.isNullOrBlank()) {
+                putString(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/playlist")
+                putString("android.intent.extra.playlist", query)
+            } else {
+                putString(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+            }
+        }
+
+        if (!uri.isNullOrBlank() && (actions and PlaybackState.ACTION_PLAY_FROM_URI) != 0L) {
+            val sent = runCatching {
+                controller.transportControls.playFromUri(Uri.parse(uri), extras)
+                true
+            }.getOrDefault(false)
+            if (sent) {
+                mainHandler.postDelayed({ refreshAccessAndSessions() }, 700L)
+                return true
+            }
+        }
+
+        if (!query.isNullOrBlank() && (actions and PlaybackState.ACTION_PLAY_FROM_SEARCH) != 0L) {
+            val sent = runCatching {
+                controller.transportControls.playFromSearch(query, extras)
+                true
+            }.getOrDefault(false)
+            if (sent) {
+                mainHandler.postDelayed({ refreshAccessAndSessions() }, 700L)
+                return true
+            }
+        }
+
+        return false
     }
 
     /**

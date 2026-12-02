@@ -95,7 +95,6 @@ fun MusicHandoffDashboard(
     googleAccount: GoogleAccountState,
     customPlaylists: List<HubPlaylistItem>,
     style: HubVisualStyle,
-    onSelectDefaultService: (DefaultMusicService) -> Unit,
     onContinueSpotifyOnTablet: (SpotifyRemoteTrack?) -> Unit,
     onRefreshSpotify: () -> Unit,
     onConnectGoogleAccount: () -> Unit,
@@ -127,7 +126,7 @@ fun MusicHandoffDashboard(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Top Service Switcher & Session Sync Strip
+        // Top Service Status Badge (Music Source is configured exclusively in Settings)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -137,40 +136,26 @@ fun MusicHandoffDashboard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "MUSIC SOURCE",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = style.textMuted,
-                    letterSpacing = 1.4.sp,
-                )
-                DefaultMusicService.entries.forEach { service ->
-                    val selected = service == defaultService
-                    val dotColor = Color(service.brandColorArgb)
-                    Surface(
-                        onClick = { onSelectDefaultService(service) },
-                        shape = style.controlShape,
-                        color = if (selected) dotColor.copy(alpha = 0.2f) else style.chipBackground,
-                        border = BorderStroke(
-                            1.dp,
-                            if (selected) dotColor.copy(alpha = 0.7f) else style.cardBorder,
-                        ),
+                Surface(
+                    shape = style.controlShape,
+                    color = brandColor.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, brandColor.copy(alpha = 0.5f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .background(dotColor, shape = style.pillShape),
-                            )
-                            Text(
-                                text = service.displayName,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) style.textPrimary else style.textSecondary,
-                            )
-                        }
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .background(brandColor, shape = style.pillShape),
+                        )
+                        Text(
+                            text = defaultService.displayName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = style.textPrimary,
+                        )
                     }
                 }
             }
@@ -696,10 +681,14 @@ private fun RecentTracksPanel(
     val hasSpotifyRecent = defaultService == DefaultMusicService.SPOTIFY &&
         spotifyConnect.isConnected &&
         spotifyConnect.recentTracks.isNotEmpty()
-    if (!hasSpotifyRecent && localRecent.isEmpty()) {
+    val filteredLocalRecent = remember(defaultService, localRecent) {
+        localRecent.filter { it.sourceApp == defaultService.sourceApp }
+            .ifEmpty { localRecent }
+    }
+    if (!hasSpotifyRecent && filteredLocalRecent.isEmpty()) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Text(
-                text = "Recently played songs on this tablet or in your car will appear here.",
+                text = "Recently played songs on ${defaultService.displayName} will appear here.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = style.textMuted,
             )
@@ -763,7 +752,7 @@ private fun RecentTracksPanel(
             }
         }
 
-        if (localRecent.isNotEmpty()) {
+        if (filteredLocalRecent.isNotEmpty()) {
             item(key = "hdr_local_recent") {
                 if (hasSpotifyRecent) Spacer(modifier = Modifier.height(6.dp))
                 Text(
@@ -773,7 +762,7 @@ private fun RecentTracksPanel(
                     letterSpacing = 1.1.sp,
                 )
             }
-            items(localRecent.take(8), key = { "loc_${it.title}_${it.artist}_${it.playedAtMillis}" }) { track ->
+            items(filteredLocalRecent.take(8), key = { "loc_${it.title}_${it.artist}_${it.playedAtMillis}" }) { track ->
                 Surface(
                     onClick = { onPlayLocalTrack(track) },
                     shape = style.controlShape,

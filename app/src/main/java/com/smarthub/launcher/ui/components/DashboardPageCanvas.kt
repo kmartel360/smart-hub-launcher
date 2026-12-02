@@ -198,7 +198,6 @@ fun DashboardPageCanvas(
                 googleAccount = glance.googleAccount,
                 customPlaylists = glance.customPlaylists,
                 style = style,
-                onSelectDefaultService = actions.onSelectDefaultMusicService,
                 onContinueSpotifyOnTablet = actions.onContinueSpotifyOnTablet,
                 onRefreshSpotify = actions.onRefreshSpotifyConnect,
                 onConnectGoogleAccount = actions.onConnectGoogleAccount,

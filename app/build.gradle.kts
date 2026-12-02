@@ -19,8 +19,8 @@ android {
         applicationId = "com.smarthub.launcher"
         minSdk = 35
         targetSdk = 36
-        versionCode = 20
-        versionName = "0.13.0-google-hub"
+        versionCode = 21
+        versionName = "0.13.1-ytm-playback"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
