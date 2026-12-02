@@ -1875,6 +1875,13 @@ class LauncherViewModel(
         }
     }
 
+    fun connectGoogleHome() {
+        viewModelScope.launch {
+            val (_, msg) = smartHomeRepository.requestGoogleHomePermissions()
+            showFeedback(msg)
+        }
+    }
+
     // Customizable Multi-Page Dashboard
     fun openPageCustomizer(pageId: String) {
         localState.update { it.copy(editingPageId = pageId, isQuickAppsMenuOpen = false) }

@@ -101,6 +101,7 @@ fun SmartHubSettingsSheet(
     onSetSmartHomeProvider: (SmartHomeProvider) -> Unit,
     onSaveHomeAssistant: (String, String) -> Unit,
     onOpenGoogleHomeApp: () -> Unit,
+    onConnectGoogleHome: () -> Unit = {},
     onSaveGeminiApiKey: (String) -> Unit,
     onSetGeminiModel: (GeminiModelOption) -> Unit,
     onSetGeminiSpeakResponses: (Boolean) -> Unit,
@@ -1013,23 +1014,38 @@ fun SmartHubSettingsSheet(
 
                             SmartHomeProvider.GOOGLE_HOME -> {
                                 Text(
-                                    text = "Google Home APIs Android SDK requires a private download from Google Home Developer Console + Google Cloud OAuth SHA-1. You can launch the Google Home app directly or switch to Home Assistant for instant LAN API tiles.",
+                                    text = glance.smartHome.statusMessage
+                                        ?: "Native Google Home APIs SDK is active. Tap Connect Google Home to authorize and load your lights, switches, thermostats, and locks.",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = style.textSecondary,
+                                    color = if (glance.smartHome.isConnected) style.accent else style.textSecondary,
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
-                                Surface(
-                                    onClick = onOpenGoogleHomeApp,
-                                    shape = style.controlShape,
-                                    color = style.accent.copy(alpha = 0.16f),
-                                    border = BorderStroke(1.dp, style.cardBorderActive),
-                                ) {
-                                    Text(
-                                        text = "Open Google Home App",
-                                        style = MaterialTheme.typography.labelLarge,
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Surface(
+                                        onClick = onConnectGoogleHome,
+                                        shape = style.controlShape,
                                         color = style.accent,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                                    )
+                                    ) {
+                                        Text(
+                                            text = if (glance.smartHome.isConnected) "Reconnect Google Home" else "Connect Google Home",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = Color.Black,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                        )
+                                    }
+                                    Surface(
+                                        onClick = onOpenGoogleHomeApp,
+                                        shape = style.controlShape,
+                                        color = style.chipBackground,
+                                        border = BorderStroke(1.dp, style.cardBorder),
+                                    ) {
+                                        Text(
+                                            text = "Open App",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = style.textPrimary,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                        )
+                                    }
                                 }
                             }
 

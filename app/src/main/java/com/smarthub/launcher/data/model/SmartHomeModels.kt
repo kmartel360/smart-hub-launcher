@@ -1,9 +1,9 @@
 package com.smarthub.launcher.data.model
 
 enum class SmartHomeProvider(val displayName: String, val description: String) {
-    DEMO("Demo Tiles", "Interactive sample devices to test layouts right away"),
+    GOOGLE_HOME("Google Home", "Native Google Home APIs (Lights, Switches, Thermostats, Locks)"),
     HOME_ASSISTANT("Home Assistant", "Local REST API (URL + Long-Lived Access Token)"),
-    GOOGLE_HOME("Google Home", "Google Home companion + Android Home APIs slot"),
+    DEMO("Demo Tiles", "Interactive sample devices to test layouts right away"),
 }
 
 enum class SmartDeviceType {
@@ -40,5 +40,6 @@ data class SmartHomeState(
     val devices: List<SmartHomeDevice> = emptyList(),
     val isLoading: Boolean = false,
     val isConnected: Boolean = false,
+    val needsGoogleHomeConsent: Boolean = false,
     val statusMessage: String? = null,
 )

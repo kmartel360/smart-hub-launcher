@@ -60,6 +60,7 @@ fun SmartHomeTilesCard(
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenGoogleHomeApp: () -> Unit,
+    onConnectGoogleHome: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -142,7 +143,9 @@ fun SmartHomeTilesCard(
                 ) {
                     CircularProgressIndicator(color = style.accent, strokeWidth = 2.5.dp)
                 }
-            } else if (smartHome.config.provider == SmartHomeProvider.GOOGLE_HOME) {
+            } else if (smartHome.config.provider == SmartHomeProvider.GOOGLE_HOME &&
+                (smartHome.needsGoogleHomeConsent || !smartHome.isConnected)
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -154,20 +157,21 @@ fun SmartHomeTilesCard(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.padding(16.dp),
                     ) {
-                        Icon(Icons.Rounded.Home, null, tint = style.accent, modifier = Modifier.size(36.dp))
+                        Icon(Icons.Rounded.Home, null, tint = style.accent, modifier = Modifier.size(38.dp))
                         Text(
-                            text = "Google Home Integration",
+                            text = "Connect Google Home",
                             style = MaterialTheme.typography.titleLarge,
                             color = style.textPrimary,
                         )
                         Text(
-                            text = "Google's Home APIs Android SDK requires a private download from Google Home Developer Console + Google Cloud OAuth SHA-1. Until configured, use the button below or switch to Home Assistant for instant local API control.",
+                            text = smartHome.statusMessage
+                                ?: "Grant access to your Google Home so lights, switches, thermostats, and locks appear right here in Glass Horizon.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = style.textSecondary,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Surface(
-                                onClick = onOpenGoogleHomeApp,
+                                onClick = onConnectGoogleHome,
                                 shape = style.controlShape,
                                 color = style.accent,
                             ) {
@@ -176,22 +180,24 @@ fun SmartHomeTilesCard(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                                    Text("Open Google Home", style = MaterialTheme.typography.labelLarge, color = Color.Black)
+                                    Icon(Icons.Rounded.Home, null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                                    Text("Connect Google Home", style = MaterialTheme.typography.labelLarge, color = Color.Black)
                                 }
                             }
                             Surface(
-                                onClick = onOpenSettings,
+                                onClick = onOpenGoogleHomeApp,
                                 shape = style.controlShape,
                                 color = style.chipBackground,
                                 border = BorderStroke(1.dp, style.cardBorder),
                             ) {
-                                Text(
-                                    text = "Switch to Home Assistant",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = style.textPrimary,
+                                Row(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                )
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = style.textSecondary, modifier = Modifier.size(15.dp))
+                                    Text("Open App", style = MaterialTheme.typography.labelLarge, color = style.textPrimary)
+                                }
                             }
                         }
                     }

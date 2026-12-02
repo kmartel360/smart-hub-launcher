@@ -49,4 +49,19 @@ class SmartHomeAndPagesTest {
         val afterAttemptedRemove = DashboardPagesLogic.toggleWidget(singleWidgetPage, HubWidgetType.SMART_HOME_TILES)
         assertEquals(listOf(HubWidgetType.SMART_HOME_TILES), afterAttemptedRemove.widgets)
     }
+
+    @Test
+    fun googleHomeUnits_convertsMatterLevelsAndTemperatures() {
+        assertEquals(0, GoogleHomeUnits.matterLevelToPercent(0))
+        assertEquals(50, GoogleHomeUnits.matterLevelToPercent(127))
+        assertEquals(100, GoogleHomeUnits.matterLevelToPercent(254))
+        assertEquals(127, GoogleHomeUnits.percentToMatterLevel(50))
+        assertEquals(254, GoogleHomeUnits.percentToMatterLevel(100))
+
+        // 21.00 C = 69.8 F -> 70 F
+        assertEquals(70, GoogleHomeUnits.hundredthsCelsiusToFahrenheit(2100))
+        // +2 F ~= +11 tenths C
+        assertEquals(11, GoogleHomeUnits.deltaFahrenheitToTenthsCelsius(+2))
+        assertEquals(-11, GoogleHomeUnits.deltaFahrenheitToTenthsCelsius(-2))
+    }
 }

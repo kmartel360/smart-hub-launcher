@@ -2,11 +2,13 @@ package com.smarthub.launcher.data
 
 import android.content.Context
 import android.content.Intent
+import androidx.activity.result.ActivityResultCaller
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.google.home.PermissionsState
 import com.smarthub.launcher.data.model.SmartDeviceType
 import com.smarthub.launcher.data.model.SmartHomeConfig
 import com.smarthub.launcher.data.model.SmartHomeDevice
@@ -146,10 +148,37 @@ object HomeAssistantParser {
  */
 class SmartHomeRepository(private val context: Context) {
 
+    private val googleHomeBridge = GoogleHomeSdkBridge(context)
+
     private object Keys {
         val PROVIDER = stringPreferencesKey("smart_home_provider")
         val HA_URL = stringPreferencesKey("ha_base_url")
         val HA_TOKEN = stringPreferencesKey("ha_access_token")
+    }
+
+    fun registerGoogleHomePermissionCaller(caller: ActivityResultCaller) {
+        googleHomeBridge.registerActivityForPermissions(caller)
+    }
+
+    suspend fun requestGoogleHomePermissions(): Pair<Boolean, String> {
+        // Ensure Google Home is selected as the active provider
+        context.smartHomeStore.edit { it[Keys.PROVIDER] = SmartHomeProvider.GOOGLE_HOME.name }
+        val cfg = configFlow.first()
+        _state.update { it.copy(config = cfg, isLoading = true, statusMessage = "Requesting Google Home access...") }
+        val (ok, msg) = googleHomeBridge.requestPermissions()
+        if (ok) {
+            refreshDevices(cfg)
+        } else {
+            _state.update {
+                it.copy(
+                    isLoading = false,
+                    isConnected = false,
+                    needsGoogleHomeConsent = true,
+                    statusMessage = msg,
+                )
+            }
+        }
+        return ok to msg
     }
 
     private val _state = MutableStateFlow(
@@ -222,11 +251,55 @@ class SmartHomeRepository(private val context: Context) {
                 _state.update {
                     it.copy(
                         config = cfg,
-                        devices = emptyList(),
-                        isLoading = false,
-                        isConnected = false,
-                        statusMessage = "Google Home SDK requires Google Cloud OAuth + downloaded Home APIs AAR. Tap Open Google Home below.",
+                        isLoading = true,
+                        statusMessage = "Connecting to Google Home...",
                     )
+                }
+                val permState = googleHomeBridge.getPermissionsState()
+                if (permState != PermissionsState.GRANTED) {
+                    _state.update {
+                        it.copy(
+                            config = cfg,
+                            devices = emptyList(),
+                            isLoading = false,
+                            isConnected = false,
+                            needsGoogleHomeConsent = true,
+                            statusMessage = when (permState) {
+                                PermissionsState.NOT_GRANTED -> "Tap Connect Google Home to link your home & devices"
+                                PermissionsState.PERMISSIONS_STATE_UNAVAILABLE -> "Make sure the Google Home app is installed & signed in, then tap Connect Google Home"
+                                else -> "Tap Connect Google Home to grant device access"
+                            },
+                        )
+                    }
+                    return
+                }
+
+                val (devices, err) = googleHomeBridge.fetchDevices()
+                if (err != null) {
+                    _state.update {
+                        it.copy(
+                            config = cfg,
+                            isLoading = false,
+                            isConnected = false,
+                            needsGoogleHomeConsent = false,
+                            statusMessage = "Google Home error: $err",
+                        )
+                    }
+                } else {
+                    _state.update {
+                        it.copy(
+                            config = cfg,
+                            devices = devices,
+                            isLoading = false,
+                            isConnected = true,
+                            needsGoogleHomeConsent = false,
+                            statusMessage = if (devices.isEmpty()) {
+                                "Connected · No controllable devices found in this Google Home"
+                            } else {
+                                "Connected · ${devices.size} Google Home devices"
+                            },
+                        )
+                    }
                 }
             }
 
@@ -284,6 +357,16 @@ class SmartHomeRepository(private val context: Context) {
             toggleDemoDevice(device)
             return
         }
+
+        if (cfg.provider == SmartHomeProvider.GOOGLE_HOME) {
+            // Optimistic responsive UI update
+            toggleDemoDevice(device)
+            googleHomeBridge.toggleDevice(device)
+            kotlinx.coroutines.delay(500L)
+            refreshDevices(cfg)
+            return
+        }
+
         if (cfg.provider != SmartHomeProvider.HOME_ASSISTANT) return
 
         val domain = device.entityId.substringBefore('.')
@@ -332,6 +415,11 @@ class SmartHomeRepository(private val context: Context) {
             )
         }
 
+        if (cfg.provider == SmartHomeProvider.GOOGLE_HOME) {
+            googleHomeBridge.setLightBrightness(device, pct)
+            return
+        }
+
         if (cfg.provider != SmartHomeProvider.HOME_ASSISTANT) return
 
         withContext(Dispatchers.IO) {
@@ -367,6 +455,11 @@ class SmartHomeRepository(private val context: Context) {
                     } else d
                 },
             )
+        }
+
+        if (cfg.provider == SmartHomeProvider.GOOGLE_HOME) {
+            googleHomeBridge.adjustClimateTemp(device, deltaF)
+            return
         }
 
         if (cfg.provider != SmartHomeProvider.HOME_ASSISTANT) return

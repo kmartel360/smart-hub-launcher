@@ -17,6 +17,9 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven {
+            url = uri("$rootDir/google-home-sdk/unpacked")
+        }
     }
 }
 

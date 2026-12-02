@@ -106,6 +106,7 @@ data class DashboardActions(
     val onAdjustSmartClimate: (SmartHomeDevice, Int) -> Unit,
     val onRefreshSmartHome: () -> Unit,
     val onOpenGoogleHomeApp: () -> Unit,
+    val onConnectGoogleHome: () -> Unit = {},
     val onStopGeminiSpeaking: () -> Unit = {},
     val onToggleGeminiPin: () -> Unit = {},
     val onExpandGeminiFullCanvas: () -> Unit = {},
@@ -323,6 +324,7 @@ fun DashboardPageCanvas(
                 onRefresh = actions.onRefreshSmartHome,
                 onOpenSettings = actions.onOpenHubSettings,
                 onOpenGoogleHomeApp = actions.onOpenGoogleHomeApp,
+                onConnectGoogleHome = actions.onConnectGoogleHome,
                 modifier = Modifier
                     .weight(0.64f)
                     .fillMaxHeight(),
@@ -729,6 +731,7 @@ private fun RenderSingleWidget(
             onRefresh = actions.onRefreshSmartHome,
             onOpenSettings = actions.onOpenHubSettings,
             onOpenGoogleHomeApp = actions.onOpenGoogleHomeApp,
+            onConnectGoogleHome = actions.onConnectGoogleHome,
             modifier = modifier,
         )
     }
