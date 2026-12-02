@@ -34,9 +34,14 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -71,6 +76,7 @@ import com.smarthub.launcher.data.model.LastPlayedLocalTrack
 import com.smarthub.launcher.data.model.LyricsState
 import com.smarthub.launcher.data.model.MediaFormatting
 import com.smarthub.launcher.data.model.MediaPlaybackState
+import com.smarthub.launcher.data.model.MediaRepeatMode
 import com.smarthub.launcher.data.model.MediaSessionInfo
 import com.smarthub.launcher.data.model.SpotifyConnectState
 import com.smarthub.launcher.data.model.SystemStatus
@@ -112,6 +118,9 @@ fun MusicSplitStage(
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    onToggleShuffle: () -> Unit = {},
+    onCycleRepeat: () -> Unit = {},
+    onTriggerCustomAction: (String) -> Unit = {},
     onSkipToQueueItem: (Long) -> Unit,
     onSwitchSession: () -> Unit,
     onVolumeChange: (Int) -> Unit,
@@ -340,7 +349,7 @@ fun MusicSplitStage(
                         }
                     }
 
-                    // Transport Controls + Lyrics Toggle Button
+                    // Transport Controls (Shuffle · Prev · Play/Pause · Next · Repeat) + Like/Dislike + Lyrics
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -348,13 +357,22 @@ fun MusicSplitStage(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            StageModeToggleButton(
+                                icon = Icons.Rounded.Shuffle,
+                                contentDescription = if (session.isShuffleEnabled) "Shuffle On" else "Shuffle Off",
+                                active = session.isShuffleEnabled,
+                                activeTint = style.accent,
+                                size = 36.dp,
+                                style = style,
+                                onClick = onToggleShuffle,
+                            )
                             StageTransportButton(
                                 icon = Icons.Rounded.SkipPrevious,
                                 contentDescription = "Previous",
                                 highlighted = false,
-                                size = 44.dp,
+                                size = 42.dp,
                                 style = style,
                                 onClick = onSkipPrevious,
                             )
@@ -362,7 +380,7 @@ fun MusicSplitStage(
                                 icon = if (session.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = if (session.isPlaying) "Pause" else "Play",
                                 highlighted = true,
-                                size = 54.dp,
+                                size = 52.dp,
                                 style = style,
                                 onClick = onTogglePlayPause,
                             )
@@ -370,35 +388,80 @@ fun MusicSplitStage(
                                 icon = Icons.Rounded.SkipNext,
                                 contentDescription = "Next",
                                 highlighted = false,
-                                size = 44.dp,
+                                size = 42.dp,
                                 style = style,
                                 onClick = onSkipNext,
                             )
+                            StageModeToggleButton(
+                                icon = if (session.repeatMode == MediaRepeatMode.ONE) {
+                                    Icons.Rounded.RepeatOne
+                                } else {
+                                    Icons.Rounded.Repeat
+                                },
+                                contentDescription = when (session.repeatMode) {
+                                    MediaRepeatMode.OFF -> "Repeat Off"
+                                    MediaRepeatMode.ALL -> "Repeat All"
+                                    MediaRepeatMode.ONE -> "Repeat One"
+                                },
+                                active = session.repeatMode != MediaRepeatMode.OFF,
+                                activeTint = style.accent,
+                                size = 36.dp,
+                                style = style,
+                                onClick = onCycleRepeat,
+                            )
                         }
 
-                        // Dedicated Lyrics Toggle Button
-                        Surface(
-                            onClick = onToggleShowLyrics,
-                            shape = style.controlShape,
-                            color = if (showLyrics) style.accent else style.chipBackground,
-                            border = BorderStroke(1.dp, if (showLyrics) style.accent else style.cardBorder),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            session.likeAction?.let { like ->
+                                StageModeToggleButton(
+                                    icon = Icons.Rounded.ThumbUp,
+                                    contentDescription = like.label,
+                                    active = like.isActive,
+                                    activeTint = style.accent,
+                                    size = 38.dp,
+                                    style = style,
+                                    onClick = { onTriggerCustomAction(like.actionId) },
+                                )
+                            }
+                            session.dislikeAction?.let { dislike ->
+                                StageModeToggleButton(
+                                    icon = Icons.Rounded.ThumbDown,
+                                    contentDescription = dislike.label,
+                                    active = dislike.isActive,
+                                    activeTint = style.accentWarm,
+                                    size = 38.dp,
+                                    style = style,
+                                    onClick = { onTriggerCustomAction(dislike.actionId) },
+                                )
+                            }
+
+                            // Dedicated Lyrics Toggle Button
+                            Surface(
+                                onClick = onToggleShowLyrics,
+                                shape = style.controlShape,
+                                color = if (showLyrics) style.accent else style.chipBackground,
+                                border = BorderStroke(1.dp, if (showLyrics) style.accent else style.cardBorder),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Lyrics,
-                                    contentDescription = "Toggle Lyrics",
-                                    tint = if (showLyrics) Color.Black else style.textPrimary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    text = "Lyrics",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (showLyrics) Color.Black else style.textPrimary,
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lyrics,
+                                        contentDescription = "Toggle Lyrics",
+                                        tint = if (showLyrics) Color.Black else style.textPrimary,
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                    Text(
+                                        text = "Lyrics",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (showLyrics) Color.Black else style.textPrimary,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1016,6 +1079,34 @@ private fun RightTabChip(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
                 color = if (selected) Color.Black else style.textPrimary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StageModeToggleButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    active: Boolean,
+    activeTint: Color,
+    size: androidx.compose.ui.unit.Dp,
+    style: HubVisualStyle,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = style.pillShape,
+        color = if (active) activeTint.copy(alpha = 0.22f) else style.chipBackground,
+        border = BorderStroke(1.dp, if (active) activeTint.copy(alpha = 0.7f) else style.cardBorder),
+        modifier = Modifier.size(size),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (active) activeTint else style.textSecondary,
+                modifier = Modifier.size(size * 0.52f),
             )
         }
     }

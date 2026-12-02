@@ -19,11 +19,16 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
+import android.support.v4.media.session.MediaControllerCompat
+import android.support.v4.media.session.MediaSessionCompat
+import android.support.v4.media.session.PlaybackStateCompat
 import android.view.KeyEvent
 import com.smarthub.launcher.data.model.DefaultMusicService
 import com.smarthub.launcher.data.model.LastPlayedLocalTrack
+import com.smarthub.launcher.data.model.MediaCustomActionClassifier
 import com.smarthub.launcher.data.model.MediaPlaybackState
 import com.smarthub.launcher.data.model.MediaQueueTrack
+import com.smarthub.launcher.data.model.MediaRepeatMode
 import com.smarthub.launcher.data.model.MediaSessionInfo
 import com.smarthub.launcher.data.model.MediaSourceApp
 import com.smarthub.launcher.media.SmartHubMediaListenerService
@@ -60,6 +65,8 @@ class MediaRepository(private val context: Context) {
 
     private val activeControllers = mutableListOf<MediaController>()
     private val controllerCallbacks = mutableMapOf<Int, MediaController.Callback>()
+    private val compatControllers = mutableMapOf<Int, MediaControllerCompat>()
+    private val compatCallbacks = mutableMapOf<Int, MediaControllerCompat.Callback>()
     private var isSessionListenerRegistered = false
     private var lastRebindRequestMillis = 0L
 
@@ -150,19 +157,39 @@ class MediaRepository(private val context: Context) {
             }
             controllerCallbacks[tokenHash] = cb
             runCatching { controller.registerCallback(cb, mainHandler) }
+
+            runCatching {
+                val compatToken = MediaSessionCompat.Token.fromToken(controller.sessionToken)
+                val compat = MediaControllerCompat(context, compatToken)
+                val compatCb = object : MediaControllerCompat.Callback() {
+                    override fun onShuffleModeChanged(shuffleMode: Int) = emitSnapshot()
+                    override fun onRepeatModeChanged(repeatMode: Int) = emitSnapshot()
+                    override fun onSessionReady() = emitSnapshot()
+                }
+                compatControllers[tokenHash] = compat
+                compatCallbacks[tokenHash] = compatCb
+                compat.registerCallback(compatCb, mainHandler)
+            }
         }
         emitSnapshot()
     }
 
     private fun clearControllers() {
         for (controller in activeControllers) {
-            val cb = controllerCallbacks[controller.sessionToken.hashCode()]
-            if (cb != null) {
+            val tokenHash = controller.sessionToken.hashCode()
+            controllerCallbacks[tokenHash]?.let { cb ->
                 runCatching { controller.unregisterCallback(cb) }
+            }
+            compatControllers[tokenHash]?.let { compat ->
+                compatCallbacks[tokenHash]?.let { cb ->
+                    runCatching { compat.unregisterCallback(cb) }
+                }
             }
         }
         activeControllers.clear()
         controllerCallbacks.clear()
+        compatControllers.clear()
+        compatCallbacks.clear()
     }
 
     private fun emitSnapshot() {
@@ -257,8 +284,43 @@ class MediaRepository(private val context: Context) {
             )
         }.take(12)
 
+        val tokenHash = controller.sessionToken.hashCode()
+        val compat = compatControllers[tokenHash]
+        val customActions = playback?.customActions.orEmpty().map { ca ->
+            MediaCustomActionClassifier.classify(
+                actionId = ca.action.orEmpty(),
+                label = ca.name?.toString().orEmpty(),
+            )
+        }
+        val shuffleCustom = customActions.firstOrNull { it.kind == com.smarthub.launcher.data.model.MediaCustomActionKind.SHUFFLE }
+        val repeatCustom = customActions.firstOrNull { it.kind == com.smarthub.launcher.data.model.MediaCustomActionKind.REPEAT }
+
+        val compatShuffle = runCatching { compat?.shuffleMode ?: PlaybackStateCompat.SHUFFLE_MODE_NONE }
+            .getOrDefault(PlaybackStateCompat.SHUFFLE_MODE_NONE)
+        val isShuffleEnabled = when {
+            compatShuffle == PlaybackStateCompat.SHUFFLE_MODE_ALL ||
+                compatShuffle == PlaybackStateCompat.SHUFFLE_MODE_GROUP -> true
+            shuffleCustom != null -> shuffleCustom.isActive
+            else -> false
+        }
+
+        val compatRepeat = runCatching { compat?.repeatMode ?: PlaybackStateCompat.REPEAT_MODE_NONE }
+            .getOrDefault(PlaybackStateCompat.REPEAT_MODE_NONE)
+        val repeatMode = when (compatRepeat) {
+            PlaybackStateCompat.REPEAT_MODE_ONE -> MediaRepeatMode.ONE
+            PlaybackStateCompat.REPEAT_MODE_ALL, PlaybackStateCompat.REPEAT_MODE_GROUP -> MediaRepeatMode.ALL
+            else -> {
+                if (repeatCustom != null && repeatCustom.isActive) {
+                    val lower = "${repeatCustom.actionId} ${repeatCustom.label}".lowercase()
+                    if (lower.contains("one") || lower.contains("1")) MediaRepeatMode.ONE else MediaRepeatMode.ALL
+                } else {
+                    MediaRepeatMode.OFF
+                }
+            }
+        }
+
         return MediaSessionInfo(
-            sessionTokenHash = controller.sessionToken.hashCode(),
+            sessionTokenHash = tokenHash,
             packageName = pkg,
             sourceApp = sourceApp,
             sourceLabel = sourceLabel,
@@ -274,6 +336,9 @@ class MediaRepository(private val context: Context) {
             canSkipNext = (actions and PlaybackState.ACTION_SKIP_TO_NEXT) != 0L,
             canSkipPrevious = (actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0L,
             canSeek = (actions and PlaybackState.ACTION_SEEK_TO) != 0L && duration > 0L,
+            isShuffleEnabled = isShuffleEnabled,
+            repeatMode = repeatMode,
+            customActions = customActions,
             queueItems = queueTracks,
         )
     }
@@ -350,6 +415,56 @@ class MediaRepository(private val context: Context) {
 
     fun skipToQueueItem(queueId: Long) {
         currentController()?.transportControls?.skipToQueueItem(queueId)
+    }
+
+    fun toggleShuffle() {
+        val controller = currentController() ?: return
+        val session = _state.value.activeSession
+        val shuffleCustom = session?.shuffleCustomAction
+        if (shuffleCustom != null) {
+            triggerCustomAction(shuffleCustom.actionId)
+            return
+        }
+        val compat = compatControllers[controller.sessionToken.hashCode()] ?: return
+        val nextMode = if (session?.isShuffleEnabled == true) {
+            PlaybackStateCompat.SHUFFLE_MODE_NONE
+        } else {
+            PlaybackStateCompat.SHUFFLE_MODE_ALL
+        }
+        runCatching { compat.transportControls.setShuffleMode(nextMode) }
+        mainHandler.postDelayed({ emitSnapshot() }, 250L)
+    }
+
+    fun cycleRepeatMode() {
+        val controller = currentController() ?: return
+        val session = _state.value.activeSession
+        val repeatCustom = session?.repeatCustomAction
+        if (repeatCustom != null) {
+            triggerCustomAction(repeatCustom.actionId)
+            return
+        }
+        val compat = compatControllers[controller.sessionToken.hashCode()] ?: return
+        val next = (session?.repeatMode ?: MediaRepeatMode.OFF).next()
+        val compatMode = when (next) {
+            MediaRepeatMode.OFF -> PlaybackStateCompat.REPEAT_MODE_NONE
+            MediaRepeatMode.ALL -> PlaybackStateCompat.REPEAT_MODE_ALL
+            MediaRepeatMode.ONE -> PlaybackStateCompat.REPEAT_MODE_ONE
+        }
+        runCatching { compat.transportControls.setRepeatMode(compatMode) }
+        mainHandler.postDelayed({ emitSnapshot() }, 250L)
+    }
+
+    fun triggerCustomAction(actionId: String) {
+        val controller = currentController() ?: return
+        val matching = controller.playbackState?.customActions?.firstOrNull { it.action == actionId }
+        runCatching {
+            if (matching != null) {
+                controller.transportControls.sendCustomAction(matching, matching.extras)
+            } else {
+                controller.transportControls.sendCustomAction(actionId, null)
+            }
+        }
+        mainHandler.postDelayed({ emitSnapshot() }, 250L)
     }
 
     fun selectNextSession() {

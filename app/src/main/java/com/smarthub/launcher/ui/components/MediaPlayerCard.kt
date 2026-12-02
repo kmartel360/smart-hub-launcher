@@ -20,9 +20,13 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +48,7 @@ import com.smarthub.launcher.data.model.DefaultMusicService
 import com.smarthub.launcher.data.model.HubThemePreset
 import com.smarthub.launcher.data.model.MediaFormatting
 import com.smarthub.launcher.data.model.MediaPlaybackState
+import com.smarthub.launcher.data.model.MediaRepeatMode
 import com.smarthub.launcher.data.model.MediaSessionInfo
 import com.smarthub.launcher.data.model.MediaSourceApp
 import com.smarthub.launcher.ui.theme.HubVisualStyle
@@ -64,6 +69,9 @@ fun HomeMediaPlayerCard(
     onLaunchYouTubeMusic: () -> Unit,
     onGrantNotificationAccess: () -> Unit,
     onOpenAppInfo: (() -> Unit)? = null,
+    onToggleShuffle: () -> Unit = {},
+    onCycleRepeat: () -> Unit = {},
+    onTriggerCustomAction: (String) -> Unit = {},
     defaultService: DefaultMusicService = DefaultMusicService.SPOTIFY,
     compactHomeMode: Boolean = false,
     modifier: Modifier = Modifier,
@@ -80,6 +88,9 @@ fun HomeMediaPlayerCard(
             onTogglePlayPause = onTogglePlayPause,
             onSkipPrevious = onSkipPrevious,
             onSkipNext = onSkipNext,
+            onToggleShuffle = onToggleShuffle,
+            onCycleRepeat = onCycleRepeat,
+            onTriggerCustomAction = onTriggerCustomAction,
             onOpenMusicPage = onOpenActiveApp,
             onGrantNotificationAccess = onGrantNotificationAccess,
             onOpenAppInfo = onOpenAppInfo,
@@ -126,24 +137,58 @@ fun HomeMediaPlayerCard(
                     )
                 }
 
-                if (media.sessions.size > 1) {
-                    Surface(
-                        onClick = onSwitchSession,
-                        shape = style.controlShape,
-                        color = style.chipBackground,
-                        border = BorderStroke(1.dp, style.cardBorder),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(Icons.Rounded.SwapHoriz, null, tint = style.accent, modifier = Modifier.size(14.dp))
-                            Text(
-                                text = "${media.selectedIndex + 1}/${media.sessions.size}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = style.textPrimary,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (session != null) {
+                        MiniModeToggleButton(
+                            icon = Icons.Rounded.Shuffle,
+                            description = "Shuffle",
+                            active = session.isShuffleEnabled,
+                            style = style,
+                            onClick = onToggleShuffle,
+                        )
+                        MiniModeToggleButton(
+                            icon = if (session.repeatMode == MediaRepeatMode.ONE) {
+                                Icons.Rounded.RepeatOne
+                            } else {
+                                Icons.Rounded.Repeat
+                            },
+                            description = "Repeat",
+                            active = session.repeatMode != MediaRepeatMode.OFF,
+                            style = style,
+                            onClick = onCycleRepeat,
+                        )
+                        session.likeAction?.let { like ->
+                            MiniModeToggleButton(
+                                icon = Icons.Rounded.ThumbUp,
+                                description = like.label,
+                                active = like.isActive,
+                                style = style,
+                                onClick = { onTriggerCustomAction(like.actionId) },
                             )
+                        }
+                    }
+                    if (media.sessions.size > 1) {
+                        Surface(
+                            onClick = onSwitchSession,
+                            shape = style.controlShape,
+                            color = style.chipBackground,
+                            border = BorderStroke(1.dp, style.cardBorder),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Rounded.SwapHoriz, null, tint = style.accent, modifier = Modifier.size(14.dp))
+                                Text(
+                                    text = "${media.selectedIndex + 1}/${media.sessions.size}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = style.textPrimary,
+                                )
+                            }
                         }
                     }
                 }
@@ -399,6 +444,9 @@ private fun CompactHomeNowPlayingCard(
     onTogglePlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onTriggerCustomAction: (String) -> Unit,
     onOpenMusicPage: () -> Unit,
     onGrantNotificationAccess: () -> Unit,
     onOpenAppInfo: (() -> Unit)?,
@@ -488,6 +536,39 @@ private fun CompactHomeNowPlayingCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = style.accent,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                } else if (session != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        MiniModeToggleButton(
+                            icon = Icons.Rounded.Shuffle,
+                            description = if (session.isShuffleEnabled) "Shuffle On" else "Shuffle Off",
+                            active = session.isShuffleEnabled,
+                            style = style,
+                            onClick = onToggleShuffle,
+                        )
+                        MiniModeToggleButton(
+                            icon = if (session.repeatMode == MediaRepeatMode.ONE) {
+                                Icons.Rounded.RepeatOne
+                            } else {
+                                Icons.Rounded.Repeat
+                            },
+                            description = "Repeat",
+                            active = session.repeatMode != MediaRepeatMode.OFF,
+                            style = style,
+                            onClick = onCycleRepeat,
+                        )
+                        session.likeAction?.let { like ->
+                            MiniModeToggleButton(
+                                icon = Icons.Rounded.ThumbUp,
+                                description = like.label,
+                                active = like.isActive,
+                                style = style,
+                                onClick = { onTriggerCustomAction(like.actionId) },
                             )
                         }
                     }
@@ -735,6 +816,32 @@ private fun AlbumArtBox(
                 contentDescription = null,
                 tint = if (isNightDim) style.textPrimary else Color(session.sourceApp.brandColorArgb),
                 modifier = Modifier.size(size * 0.5f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniModeToggleButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    active: Boolean,
+    style: HubVisualStyle,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = style.pillShape,
+        color = if (active) style.accent.copy(alpha = 0.22f) else style.chipBackground,
+        border = BorderStroke(1.dp, if (active) style.accent.copy(alpha = 0.7f) else style.cardBorder),
+        modifier = Modifier.size(26.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = description,
+                tint = if (active) style.accent else style.textSecondary,
+                modifier = Modifier.size(14.dp),
             )
         }
     }

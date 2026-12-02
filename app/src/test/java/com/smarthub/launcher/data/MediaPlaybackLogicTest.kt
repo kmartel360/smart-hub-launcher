@@ -1,9 +1,14 @@
 package com.smarthub.launcher.data
 
+import com.smarthub.launcher.data.model.MediaCustomActionClassifier
+import com.smarthub.launcher.data.model.MediaCustomActionKind
 import com.smarthub.launcher.data.model.MediaFormatting
+import com.smarthub.launcher.data.model.MediaRepeatMode
 import com.smarthub.launcher.data.model.MediaSessionInfo
 import com.smarthub.launcher.data.model.MediaSourceApp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MediaPlaybackLogicTest {
@@ -72,5 +77,34 @@ class MediaPlaybackLogicTest {
         assertEquals(0, LrcParser.activeLineIndex(lines, 12_000L))
         assertEquals(1, LrcParser.activeLineIndex(lines, 20_000L))
         assertEquals(3, LrcParser.activeLineIndex(lines, 70_000L))
+    }
+
+    @Test
+    fun repeatMode_cyclesOffAllOneOff() {
+        assertEquals(MediaRepeatMode.ALL, MediaRepeatMode.OFF.next())
+        assertEquals(MediaRepeatMode.ONE, MediaRepeatMode.ALL.next())
+        assertEquals(MediaRepeatMode.OFF, MediaRepeatMode.ONE.next())
+    }
+
+    @Test
+    fun customActionClassifier_detectsYouTubeMusicAndSpotifyActions() {
+        val ytLike = MediaCustomActionClassifier.classify("ACTION_THUMBS_UP", "Thumbs up")
+        assertEquals(MediaCustomActionKind.LIKE, ytLike.kind)
+        assertFalse(ytLike.isActive)
+
+        val ytLiked = MediaCustomActionClassifier.classify("ACTION_REMOVE_THUMBS_UP", "Remove thumbs up")
+        assertEquals(MediaCustomActionKind.LIKE, ytLiked.kind)
+        assertTrue(ytLiked.isActive)
+
+        val ytDislike = MediaCustomActionClassifier.classify("ACTION_THUMBS_DOWN", "Thumbs down")
+        assertEquals(MediaCustomActionKind.DISLIKE, ytDislike.kind)
+
+        val spShuffle = MediaCustomActionClassifier.classify("TURN_OFF_SHUFFLE", "Shuffle")
+        assertEquals(MediaCustomActionKind.SHUFFLE, spShuffle.kind)
+        assertTrue(spShuffle.isActive)
+
+        val repeatOne = MediaCustomActionClassifier.classify("REPEAT_ONE", "Repeat one")
+        assertEquals(MediaCustomActionKind.REPEAT, repeatOne.kind)
+        assertTrue(repeatOne.isActive)
     }
 }
