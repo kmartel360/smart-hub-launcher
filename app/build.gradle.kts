@@ -19,8 +19,8 @@ android {
         applicationId = "com.smarthub.launcher"
         minSdk = 35
         targetSdk = 36
-        versionCode = 23
-        versionName = "0.14.0-google-home"
+        versionCode = 24
+        versionName = "0.14.1-home-crash-fix"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

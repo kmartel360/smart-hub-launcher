@@ -64,4 +64,14 @@ class SmartHomeAndPagesTest {
         assertEquals(11, GoogleHomeUnits.deltaFahrenheitToTenthsCelsius(+2))
         assertEquals(-11, GoogleHomeUnits.deltaFahrenheitToTenthsCelsius(-2))
     }
+
+    @Test
+    fun crashLogStore_formatsCrashAndNonFatalCleanly() {
+        val fatal = CrashLogStore.formatThrowable("main", IllegalStateException("boom"), nonFatal = false)
+        assertTrue(fatal.startsWith("[Crash · main] IllegalStateException: boom"))
+        assertTrue(fatal.contains("IllegalStateException"))
+
+        val nonFatal = CrashLogStore.formatThrowable("GoogleHomeSDK", RuntimeException("module missing"), nonFatal = true)
+        assertTrue(nonFatal.startsWith("[Non-Fatal · GoogleHomeSDK] RuntimeException: module missing"))
+    }
 }

@@ -2,7 +2,7 @@ package com.smarthub.launcher.data
 
 import android.content.Context
 import android.content.Intent
-import androidx.activity.result.ActivityResultCaller
+import androidx.activity.result.ActivityResultRegistry
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -156,8 +156,12 @@ class SmartHomeRepository(private val context: Context) {
         val HA_TOKEN = stringPreferencesKey("ha_access_token")
     }
 
-    fun registerGoogleHomePermissionCaller(caller: ActivityResultCaller) {
-        googleHomeBridge.registerActivityForPermissions(caller)
+    fun attachGoogleHomeRegistry(registry: ActivityResultRegistry) {
+        googleHomeBridge.attachActivityResultRegistry(registry)
+    }
+
+    fun detachGoogleHomeRegistry(registry: ActivityResultRegistry) {
+        googleHomeBridge.detachActivityResultRegistry(registry)
     }
 
     suspend fun requestGoogleHomePermissions(): Pair<Boolean, String> {
@@ -266,7 +270,10 @@ class SmartHomeRepository(private val context: Context) {
                             needsGoogleHomeConsent = true,
                             statusMessage = when (permState) {
                                 PermissionsState.NOT_GRANTED -> "Tap Connect Google Home to link your home & devices"
-                                PermissionsState.PERMISSIONS_STATE_UNAVAILABLE -> "Make sure the Google Home app is installed & signed in, then tap Connect Google Home"
+                                PermissionsState.PERMISSIONS_STATE_UNAVAILABLE -> googleHomeBridge.lastSdkError
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?.let { "Tap Connect Google Home ($it)" }
+                                    ?: "Tap Connect Google Home to set up Google Play Services Home access"
                                 else -> "Tap Connect Google Home to grant device access"
                             },
                         )

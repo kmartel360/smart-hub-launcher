@@ -5,6 +5,7 @@ import com.smarthub.launcher.data.AmbientLightMonitor
 import com.smarthub.launcher.data.AppUpdateRepository
 import com.smarthub.launcher.data.AppsRepository
 import com.smarthub.launcher.data.CalendarRepository
+import com.smarthub.launcher.data.CrashLogStore
 import com.smarthub.launcher.data.DashboardPagesRepository
 import com.smarthub.launcher.data.DockPreferencesRepository
 import com.smarthub.launcher.data.GeminiAssistantRepository
@@ -22,6 +23,7 @@ import com.smarthub.launcher.data.TimerAlarmRepository
 import com.smarthub.launcher.data.WeatherRepository
 import com.smarthub.launcher.voice.SmartHubVoiceEngine
 import com.smarthub.launcher.voice.WakeWordEngine
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,7 +33,11 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class SmartHubApplication : Application() {
-    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val appExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        CrashLogStore.recordNonFatal(this, "AppScope", throwable)
+    }
+
+    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + appExceptionHandler)
 
     lateinit var appsRepository: AppsRepository
         private set
@@ -95,6 +101,7 @@ class SmartHubApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashLogStore.install(this)
         appsRepository = AppsRepository(applicationContext, applicationScope)
         dockPreferencesRepository = DockPreferencesRepository(applicationContext)
         hubSettingsRepository = HubSettingsRepository(applicationContext)

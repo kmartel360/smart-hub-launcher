@@ -1,5 +1,8 @@
 package com.smarthub.launcher.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,11 +53,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smarthub.launcher.data.AppUpdateProtocol
+import com.smarthub.launcher.data.CrashLogStore
 import com.smarthub.launcher.data.GoogleAccountProtocol
 import com.smarthub.launcher.data.SpotifyConnectProtocol
 import com.smarthub.launcher.data.model.CitySearchResult
@@ -1558,6 +1564,76 @@ fun SmartHubSettingsSheet(
                                         text = label,
                                         style = MaterialTheme.typography.labelMedium,
                                         color = style.textPrimary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    val settingsContext = LocalContext.current
+                    var lastCrashEntry by remember { mutableStateOf(CrashLogStore.readLastCrash(settingsContext)) }
+                    var copiedCrash by remember { mutableStateOf(false) }
+                    lastCrashEntry?.let { (crashTime, crashTrace) ->
+                        SettingsSectionCard(title = "DIAGNOSTICS · LAST ERROR LOG", style = style) {
+                            Text(
+                                text = if (crashTime.isNotBlank()) "Recorded at $crashTime" else "Last recorded error",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = style.textSecondary,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Surface(
+                                shape = style.controlShape,
+                                color = Color.Black.copy(alpha = 0.35f),
+                                border = BorderStroke(1.dp, style.cardBorder),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = crashTrace.take(1200),
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp,
+                                        lineHeight = 15.sp,
+                                    ),
+                                    color = style.textSecondary,
+                                    maxLines = 16,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(10.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(
+                                    onClick = {
+                                        val cm = settingsContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("Smart Hub Crash Log", crashTrace))
+                                        copiedCrash = true
+                                    },
+                                    shape = style.controlShape,
+                                    color = style.accent.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, style.cardBorderActive),
+                                ) {
+                                    Text(
+                                        text = if (copiedCrash) "Copied!" else "Copy Trace",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = style.accent,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    )
+                                }
+                                Surface(
+                                    onClick = {
+                                        CrashLogStore.clear(settingsContext)
+                                        lastCrashEntry = null
+                                        copiedCrash = false
+                                    },
+                                    shape = style.controlShape,
+                                    color = style.chipBackground,
+                                    border = BorderStroke(1.dp, style.cardBorder),
+                                ) {
+                                    Text(
+                                        text = "Clear Log",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = style.textMuted,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                                     )
                                 }

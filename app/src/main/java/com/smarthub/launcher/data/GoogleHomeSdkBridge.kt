@@ -1,7 +1,13 @@
 package com.smarthub.launcher.data
 
 import android.content.Context
+import androidx.activity.result.ActivityResultCallback
 import androidx.activity.result.ActivityResultCaller
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.contract.ActivityResultContract
+import com.google.android.gms.common.moduleinstall.ModuleInstall
+import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
 import com.google.home.DeviceType
 import com.google.home.FactoryRegistry
 import com.google.home.Home
@@ -35,10 +41,16 @@ import com.google.home.matter.standard.WindowCovering
 import com.google.home.matter.standard.WindowCoveringDevice
 import com.smarthub.launcher.data.model.SmartDeviceType
 import com.smarthub.launcher.data.model.SmartHomeDevice
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 
 /**
@@ -61,11 +73,72 @@ object GoogleHomeUnits {
 }
 
 /**
+ * Wraps [ActivityResultRegistry] as an [ActivityResultCaller] using the non-lifecycle
+ * `register(key, contract, callback)` overload so Google Home SDK permission launchers
+ * can be registered lazily on-demand (after RESUMED) without ever touching [Home.getClient]
+ * during `MainActivity.onCreate()`.
+ */
+private class LazyRegistryActivityResultCaller(
+    private val registry: ActivityResultRegistry,
+) : ActivityResultCaller {
+    private val nextKey = AtomicInteger(0)
+    private val registeredLaunchers = mutableListOf<ActivityResultLauncher<*>>()
+
+    override fun <I : Any?, O : Any?> registerForActivityResult(
+        contract: ActivityResultContract<I, O>,
+        callback: ActivityResultCallback<O>,
+    ): ActivityResultLauncher<I> = registerForActivityResult(contract, registry, callback)
+
+    override fun <I : Any?, O : Any?> registerForActivityResult(
+        contract: ActivityResultContract<I, O>,
+        registry: ActivityResultRegistry,
+        callback: ActivityResultCallback<O>,
+    ): ActivityResultLauncher<I> {
+        val key = "smarthub_ghp_${nextKey.getAndIncrement()}"
+        val launcher = registry.register(key, contract, callback)
+        synchronized(registeredLaunchers) {
+            registeredLaunchers.add(launcher)
+        }
+        return launcher
+    }
+
+    fun unregisterAll() {
+        val snapshot = synchronized(registeredLaunchers) {
+            val copy = registeredLaunchers.toList()
+            registeredLaunchers.clear()
+            copy
+        }
+        snapshot.forEach { launcher ->
+            runCatching { launcher.unregister() }
+        }
+    }
+}
+
+/**
  * Wraps Google's native Android Home APIs SDK (`play-services-home:17.12.0`).
- * Handles permission registration, OAuth consent flow, real-time Matter/Google Home device discovery,
- * and live trait execution (OnOff, LevelControl brightness, Thermostat, DoorLock).
+ *
+ * Crash-hardening design:
+ * 1. **Zero eager init on app launch**: `attachActivityResultRegistry()` only stores a weak
+ *    reference to the Activity's [ActivityResultRegistry] — `Home.getClient()` is never called
+ *    until Google Home is actually used or the user taps Connect Google Home.
+ * 2. **Uncaught coroutine shield**: Passes `SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler`
+ *    into [HomeConfig] so internal SDK background coroutines (`initializationJob`, `connectionEventJob`,
+ *    GMS module errors) can NEVER crash the launcher process.
+ * 3. **Optional module pre-check**: Checks `ModuleInstall.getClient(context).areModulesAvailable(Home)`
+ *    (and requests download if needed) before calling `Home.getClient()`.
  */
 class GoogleHomeSdkBridge(private val context: Context) {
+
+    private val clientLock = Any()
+
+    private val sdkExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        lastSdkError = throwable.localizedMessage ?: throwable.javaClass.simpleName
+        CrashLogStore.recordNonFatal(context, "GoogleHomeSDK", throwable)
+    }
+
+    @Volatile
+    var lastSdkError: String? = null
+        private set
 
     private val factoryRegistry: FactoryRegistry by lazy {
         FactoryRegistry(
@@ -96,42 +169,176 @@ class GoogleHomeSdkBridge(private val context: Context) {
         )
     }
 
+    @Volatile
     private var cachedClient: HomeClient? = null
+
+    @Volatile
+    private var registryRef: WeakReference<ActivityResultRegistry>? = null
+
+    @Volatile
+    private var activeCaller: LazyRegistryActivityResultCaller? = null
+
+    @Volatile
+    private var registeredForRegistryIdentity: Int = 0
+
     private val deviceCache = ConcurrentHashMap<String, HomeDevice>()
+
+    /**
+     * Lightweight hook called from `MainActivity.onCreate()`.
+     * Stores only a [WeakReference] to the Activity's [ActivityResultRegistry] — does NOT
+     * initialize `Home.getClient()` on startup.
+     */
+    fun attachActivityResultRegistry(registry: ActivityResultRegistry) {
+        synchronized(clientLock) {
+            val id = System.identityHashCode(registry)
+            if (registeredForRegistryIdentity != id) {
+                activeCaller?.unregisterAll()
+                activeCaller = null
+                registeredForRegistryIdentity = 0
+            }
+            registryRef = WeakReference(registry)
+        }
+    }
+
+    fun detachActivityResultRegistry(registry: ActivityResultRegistry) {
+        synchronized(clientLock) {
+            if (registryRef?.get() === registry) {
+                activeCaller?.unregisterAll()
+                activeCaller = null
+                registeredForRegistryIdentity = 0
+                registryRef = null
+            }
+        }
+    }
+
+    private suspend fun isHomeModuleAvailable(): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val moduleInstall = ModuleInstall.getClient(context.applicationContext)
+            suspendCancellableCoroutine<Boolean> { cont ->
+                moduleInstall.areModulesAvailable(Home)
+                    .addOnSuccessListener { resp ->
+                        if (cont.isActive) cont.resume(resp.areModulesAvailable())
+                    }
+                    .addOnFailureListener { err ->
+                        lastSdkError = err.localizedMessage ?: err.javaClass.simpleName
+                        if (cont.isActive) cont.resume(false)
+                    }
+            }
+        }.getOrElse { err ->
+            lastSdkError = err.localizedMessage ?: err.javaClass.simpleName
+            false
+        }
+    }
+
+    private suspend fun requestHomeModuleInstall(): Pair<Boolean, String?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val moduleInstall = ModuleInstall.getClient(context.applicationContext)
+            val request = ModuleInstallRequest.newBuilder()
+                .addApi(Home)
+                .build()
+            suspendCancellableCoroutine<Pair<Boolean, String?>> { cont ->
+                moduleInstall.installModules(request)
+                    .addOnSuccessListener { resp ->
+                        if (!cont.isActive) return@addOnSuccessListener
+                        if (resp.areModulesAlreadyInstalled()) {
+                            cont.resume(true to null)
+                        } else {
+                            cont.resume(
+                                false to "Downloading Google Home Play Services module in the background — try again in a few seconds",
+                            )
+                        }
+                    }
+                    .addOnFailureListener { err ->
+                        val msg = err.localizedMessage ?: err.javaClass.simpleName
+                        lastSdkError = msg
+                        if (cont.isActive) {
+                            cont.resume(false to "Google Home Play Services module unavailable ($msg)")
+                        }
+                    }
+            }
+        }.getOrElse { err ->
+            val msg = err.localizedMessage ?: err.javaClass.simpleName
+            lastSdkError = msg
+            false to "Google Home Play Services module error ($msg)"
+        }
+    }
 
     private fun getOrCreateClient(): HomeClient? {
         cachedClient?.let { return it }
-        return runCatching {
-            val config = HomeConfig(
-                coroutineContext = Dispatchers.IO,
-                factoryRegistry = factoryRegistry,
-            )
-            Home.getClient(context.applicationContext, config).also { cachedClient = it }
-        }.getOrNull()
+        synchronized(clientLock) {
+            cachedClient?.let { return it }
+            return runCatching {
+                val safeContext = SupervisorJob() + Dispatchers.IO + sdkExceptionHandler
+                val config = HomeConfig(
+                    coroutineContext = safeContext,
+                    factoryRegistry = factoryRegistry,
+                )
+                Home.getClient(context.applicationContext, config).also {
+                    cachedClient = it
+                    lastSdkError = null
+                }
+            }.onFailure { err ->
+                lastSdkError = err.localizedMessage ?: err.javaClass.simpleName
+                CrashLogStore.recordNonFatal(context, "GoogleHomeInit", err)
+            }.getOrNull()
+        }
     }
 
-    /**
-     * MUST be called from [androidx.activity.ComponentActivity.onCreate] before STARTED so
-     * Google Home SDK can register its permission consent ActivityResultLauncher.
-     */
-    fun registerActivityForPermissions(caller: ActivityResultCaller) {
-        runCatching {
-            getOrCreateClient()?.registerActivityResultCallerForPermissions(caller)
+    private fun ensurePermissionCallerRegistered(client: HomeClient): Boolean {
+        synchronized(clientLock) {
+            val registry = registryRef?.get() ?: return false
+            val id = System.identityHashCode(registry)
+            if (registeredForRegistryIdentity == id && activeCaller != null) {
+                return true
+            }
+            activeCaller?.unregisterAll()
+            val caller = LazyRegistryActivityResultCaller(registry)
+            return runCatching {
+                client.registerActivityResultCallerForPermissions(caller)
+                activeCaller = caller
+                registeredForRegistryIdentity = id
+                true
+            }.onFailure { err ->
+                caller.unregisterAll()
+                lastSdkError = err.localizedMessage ?: err.javaClass.simpleName
+                CrashLogStore.recordNonFatal(context, "GoogleHomePermReg", err)
+            }.getOrDefault(false)
         }
     }
 
     suspend fun getPermissionsState(): PermissionsState = withContext(Dispatchers.IO) {
+        if (!isHomeModuleAvailable()) {
+            return@withContext PermissionsState.PERMISSIONS_STATE_UNAVAILABLE
+        }
         val client = getOrCreateClient() ?: return@withContext PermissionsState.PERMISSIONS_STATE_UNAVAILABLE
         runCatching { client.hasPermissions().first() }
+            .onFailure { err ->
+                lastSdkError = err.localizedMessage ?: err.javaClass.simpleName
+            }
             .getOrDefault(PermissionsState.PERMISSIONS_STATE_UNAVAILABLE)
     }
 
     suspend fun requestPermissions(): Pair<Boolean, String> = withContext(Dispatchers.Main) {
+        if (!isHomeModuleAvailable()) {
+            val (ready, installMsg) = requestHomeModuleInstall()
+            if (!ready) {
+                return@withContext false to (installMsg ?: "Google Home Play Services module is installing — try again shortly")
+            }
+        }
+
         val client = getOrCreateClient()
-            ?: return@withContext false to "Google Home SDK unavailable on this device"
+            ?: return@withContext false to (lastSdkError?.let { "Google Home SDK unavailable: $it" }
+                ?: "Google Home SDK unavailable on this device")
+
+        if (!ensurePermissionCallerRegistered(client)) {
+            return@withContext false to "Google Home permission launcher not ready — try reopening Smart Hub"
+        }
+
         val res = runCatching {
             client.requestPermissions()
         }.getOrElse { err ->
+            lastSdkError = err.localizedMessage ?: err.javaClass.simpleName
+            CrashLogStore.recordNonFatal(context, "GoogleHomeRequestPerm", err)
             return@withContext false to (err.localizedMessage ?: "Google Home permission error")
         }
 
@@ -144,8 +351,11 @@ class GoogleHomeSdkBridge(private val context: Context) {
     }
 
     suspend fun fetchDevices(): Pair<List<SmartHomeDevice>, String?> = withContext(Dispatchers.IO) {
+        if (!isHomeModuleAvailable()) {
+            return@withContext emptyList<SmartHomeDevice>() to "Google Home Play Services module not installed yet — tap Connect Google Home"
+        }
         val client = getOrCreateClient()
-            ?: return@withContext emptyList<SmartHomeDevice>() to "Google Home SDK unavailable"
+            ?: return@withContext emptyList<SmartHomeDevice>() to (lastSdkError ?: "Google Home SDK unavailable")
 
         val permState = runCatching { client.hasPermissions().first() }
             .getOrDefault(PermissionsState.NOT_GRANTED)
@@ -155,6 +365,7 @@ class GoogleHomeSdkBridge(private val context: Context) {
 
         val rawDevices = runCatching { client.devices().list() }
             .getOrElse { err ->
+                lastSdkError = err.localizedMessage ?: err.javaClass.simpleName
                 return@withContext emptyList<SmartHomeDevice>() to (err.localizedMessage ?: "Failed to read Google Home devices")
             }
 
