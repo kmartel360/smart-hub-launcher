@@ -3,12 +3,12 @@ package com.smarthub.launcher.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,18 +17,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,17 +38,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smarthub.launcher.data.model.DefaultMusicService
+import com.smarthub.launcher.data.model.HubPlaylistItem
+import com.smarthub.launcher.data.model.LastPlayedLocalTrack
 import com.smarthub.launcher.data.model.MediaPlaybackState
 import com.smarthub.launcher.data.model.SpotifyConnectState
 import com.smarthub.launcher.data.model.SpotifyRemoteTrack
@@ -61,12 +71,18 @@ private val QuickPlayPresets = listOf(
     "Focus Instrumental",
 )
 
+private enum class MusicDeckRightTab(val label: String) {
+    PLAYLISTS("Playlists"),
+    RECENT("Recent"),
+    QUICK_MIX("Quick Mix"),
+}
+
 /**
- * Full landscape Music Dashboard displayed when no local playback session is currently active.
- * Tailors itself to the user's chosen [DefaultMusicService] (Spotify or YouTube Music):
- * - Spotify: Shows live / recently played car-or-phone track via Spotify Connect PKCE with 1-tap
- *   "Continue on Tablet" transfer + recent history queue.
- * - YouTube Music: Shows last played tablet track, 1-tap "Resume YouTube Music", and quick mixes.
+ * Glass Horizon Music Console displayed when no live playback session is active (or when
+ * browsing sources/playlists):
+ * - Left pane: Real Now Playing & Transport Deck (Prev / Play / Next working in-place via
+ *   hardware media keys or Spotify Connect — never throws you out into YouTube Music!) + JBL volume.
+ * - Right pane: Segmented Playlists (default!) | Recent | Quick Mix browser with 1-tap play.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -74,12 +90,20 @@ fun MusicHandoffDashboard(
     defaultService: DefaultMusicService,
     media: MediaPlaybackState,
     spotifyConnect: SpotifyConnectState,
+    customPlaylists: List<HubPlaylistItem>,
     style: HubVisualStyle,
     onSelectDefaultService: (DefaultMusicService) -> Unit,
     onContinueSpotifyOnTablet: (SpotifyRemoteTrack?) -> Unit,
     onRefreshSpotify: () -> Unit,
-    onResumeDefaultMusic: () -> Unit,
+    onRefreshSessions: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onSkipNext: () -> Unit,
     onPlayQuickQuery: (String) -> Unit,
+    onPlayRecentTrack: (LastPlayedLocalTrack) -> Unit,
+    onPlayPlaylist: (HubPlaylistItem) -> Unit,
+    onAddCustomPlaylist: (name: String, service: DefaultMusicService, uriOrUrl: String?) -> Unit,
+    onRemoveCustomPlaylist: (String) -> Unit,
     onLaunchSpotify: () -> Unit,
     onLaunchYouTubeMusic: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -90,12 +114,13 @@ fun MusicHandoffDashboard(
     modifier: Modifier = Modifier,
 ) {
     val brandColor = Color(defaultService.brandColorArgb)
+    var selectedRightTab by remember { mutableStateOf(MusicDeckRightTab.PLAYLISTS) }
 
     Column(
         modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Top Default Service Switcher Strip
+        // Top Service Switcher & Session Sync Strip
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -106,7 +131,7 @@ fun MusicHandoffDashboard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "DEFAULT MUSIC",
+                    text = "MUSIC SOURCE",
                     style = MaterialTheme.typography.labelMedium,
                     color = style.textMuted,
                     letterSpacing = 1.4.sp,
@@ -117,10 +142,10 @@ fun MusicHandoffDashboard(
                     Surface(
                         onClick = { onSelectDefaultService(service) },
                         shape = style.controlShape,
-                        color = if (selected) dotColor.copy(alpha = 0.18f) else style.chipBackground,
+                        color = if (selected) dotColor.copy(alpha = 0.2f) else style.chipBackground,
                         border = BorderStroke(
                             1.dp,
-                            if (selected) dotColor.copy(alpha = 0.65f) else style.cardBorder,
+                            if (selected) dotColor.copy(alpha = 0.7f) else style.cardBorder,
                         ),
                     ) {
                         Row(
@@ -151,7 +176,7 @@ fun MusicHandoffDashboard(
                     Surface(
                         onClick = onReturnToActiveSession,
                         shape = style.controlShape,
-                        color = style.accent.copy(alpha = 0.16f),
+                        color = style.accent.copy(alpha = 0.18f),
                         border = BorderStroke(1.dp, style.cardBorderActive),
                     ) {
                         Text(
@@ -162,276 +187,229 @@ fun MusicHandoffDashboard(
                         )
                     }
                 }
-                if (defaultService == DefaultMusicService.SPOTIFY && spotifyConnect.isConnected) {
-                    Surface(
-                        onClick = onRefreshSpotify,
-                        shape = style.controlShape,
-                        color = style.chipBackground,
-                        border = BorderStroke(1.dp, style.cardBorder),
+
+                Surface(
+                    onClick = onRefreshSessions,
+                    shape = style.controlShape,
+                    color = style.chipBackground,
+                    border = BorderStroke(1.dp, style.cardBorder),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            if (spotifyConnect.isLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(13.dp),
-                                    strokeWidth = 1.5.dp,
-                                    color = brandColor,
-                                )
-                            } else {
-                                Icon(Icons.Rounded.Refresh, null, tint = style.textSecondary, modifier = Modifier.size(15.dp))
-                            }
-                            Text(
-                                text = spotifyConnect.userDisplayName.ifBlank { "Sync Car" },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = style.textSecondary,
-                                maxLines = 1,
+                        if (spotifyConnect.isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(13.dp),
+                                strokeWidth = 1.5.dp,
+                                color = style.accent,
                             )
+                        } else {
+                            Icon(Icons.Rounded.Refresh, null, tint = style.textSecondary, modifier = Modifier.size(15.dp))
                         }
+                        Text(
+                            text = "Sync",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = style.textSecondary,
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = {
+                        if (defaultService == DefaultMusicService.SPOTIFY) onLaunchSpotify()
+                        else onLaunchYouTubeMusic()
+                    },
+                    shape = style.controlShape,
+                    color = style.chipBackground,
+                    border = BorderStroke(1.dp, style.cardBorder),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = "Open ${defaultService.displayName}",
+                            tint = style.textSecondary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "Open App",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = style.textSecondary,
+                        )
                     }
                 }
             }
         }
 
-        // Main Split Stage: Left Hero Handoff Card + Right Recent / Quick Play & Volume
+        // Main Split Stage: Left Now Playing Control Deck (50%) + Right Playlists / Recent / Quick Mix (50%)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            // LEFT HERO (54%): Continue from Car / Default Service Hero
+            // LEFT DECK (50%): Actual Now Playing Controls + Car Handoff + JBL Volume
             Surface(
                 shape = style.cardShape,
                 color = style.cardBackground,
                 border = BorderStroke(1.dp, style.cardBorder),
                 modifier = Modifier
-                    .weight(0.54f)
+                    .weight(0.50f)
                     .fillMaxHeight(),
             ) {
-                when (defaultService) {
-                    DefaultMusicService.SPOTIFY -> SpotifyHeroPanel(
-                        media = media,
-                        spotify = spotifyConnect,
-                        brandColor = brandColor,
-                        style = style,
-                        onContinueOnTablet = { onContinueSpotifyOnTablet(null) },
-                        onResumeSpotify = onResumeDefaultMusic,
-                        onOpenSpotify = onLaunchSpotify,
-                        onOpenSettings = onOpenSettings,
-                    )
-
-                    DefaultMusicService.YOUTUBE_MUSIC -> YouTubeMusicHeroPanel(
-                        media = media,
-                        brandColor = brandColor,
-                        style = style,
-                        onResumeYouTubeMusic = onResumeDefaultMusic,
-                        onOpenYouTubeMusic = onLaunchYouTubeMusic,
-                    )
-                }
+                NowPlayingIdleControlDeck(
+                    defaultService = defaultService,
+                    media = media,
+                    spotify = spotifyConnect,
+                    brandColor = brandColor,
+                    style = style,
+                    onTogglePlayPause = onTogglePlayPause,
+                    onSkipPrevious = onSkipPrevious,
+                    onSkipNext = onSkipNext,
+                    onContinueSpotifyOnTablet = { onContinueSpotifyOnTablet(null) },
+                    onVolumeChange = onVolumeChange,
+                    onOpenOwnAppInfo = onOpenOwnAppInfo,
+                    onGrantNotificationAccess = onGrantNotificationAccess,
+                )
             }
 
-            // RIGHT PANEL (46%): Recent Car Tracks OR Quick Play + Notification Access + JBL Volume
-            Column(
+            // RIGHT DECK (50%): Playlists (Default) | Recent | Quick Mix
+            Surface(
+                shape = style.cardShape,
+                color = style.cardBackground,
+                border = BorderStroke(1.dp, style.cardBorder),
                 modifier = Modifier
-                    .weight(0.46f)
+                    .weight(0.50f)
                     .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // Top Right Card: Spotify Recently Played OR Default Quick Play
-                Surface(
-                    shape = style.cardShape,
-                    color = style.cardBackground,
-                    border = BorderStroke(1.dp, style.cardBorder),
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
+                        .fillMaxSize()
+                        .padding(20.dp),
                 ) {
-                    if (defaultService == DefaultMusicService.SPOTIFY &&
-                        spotifyConnect.isConnected &&
-                        spotifyConnect.recentTracks.isNotEmpty()
+                    // Segmented Right Tabs
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(18.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        MusicDeckTabChip(
+                            icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                            label = MusicDeckRightTab.PLAYLISTS.label,
+                            selected = selectedRightTab == MusicDeckRightTab.PLAYLISTS,
+                            style = style,
+                            onClick = { selectedRightTab = MusicDeckRightTab.PLAYLISTS },
+                        )
+                        MusicDeckTabChip(
+                            icon = Icons.Rounded.History,
+                            label = MusicDeckRightTab.RECENT.label,
+                            selected = selectedRightTab == MusicDeckRightTab.RECENT,
+                            style = style,
+                            onClick = { selectedRightTab = MusicDeckRightTab.RECENT },
+                        )
+                        MusicDeckTabChip(
+                            icon = Icons.Rounded.Tune,
+                            label = MusicDeckRightTab.QUICK_MIX.label,
+                            selected = selectedRightTab == MusicDeckRightTab.QUICK_MIX,
+                            style = style,
+                            onClick = { selectedRightTab = MusicDeckRightTab.QUICK_MIX },
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = style.cardBorder)
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    when (selectedRightTab) {
+                        MusicDeckRightTab.PLAYLISTS -> {
+                            PlaylistsBrowserPanel(
+                                defaultService = defaultService,
+                                spotifyConnect = spotifyConnect,
+                                customPlaylists = customPlaylists,
+                                style = style,
+                                onPlayPlaylist = onPlayPlaylist,
+                                onAddCustomPlaylist = onAddCustomPlaylist,
+                                onRemoveCustomPlaylist = onRemoveCustomPlaylist,
+                                onRefreshSpotify = onRefreshSpotify,
+                                onOpenSettings = onOpenSettings,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                            )
+                        }
+
+                        MusicDeckRightTab.RECENT -> {
+                            RecentTracksPanel(
+                                spotifyConnect = spotifyConnect,
+                                localRecent = media.recentLocalTracks,
+                                style = style,
+                                onContinueSpotifyTrack = onContinueSpotifyOnTablet,
+                                onPlayLocalTrack = onPlayRecentTrack,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                            )
+                        }
+
+                        MusicDeckRightTab.QUICK_MIX -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                verticalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Icon(Icons.Rounded.History, null, tint = brandColor, modifier = Modifier.size(16.dp))
-                                Text(
-                                    text = "RECENTLY PLAYED · CAR & PHONE",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = style.textMuted,
-                                    letterSpacing = 1.2.sp,
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
-                            LazyColumn(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                items(spotifyConnect.recentTracks.take(5), key = { it.trackUri }) { track ->
-                                    Surface(
-                                        onClick = { onContinueSpotifyOnTablet(track) },
-                                        shape = style.controlShape,
-                                        color = style.chipBackground,
-                                        border = BorderStroke(1.dp, style.cardBorder),
-                                        modifier = Modifier.fillMaxWidth(),
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text(
+                                        text = "INSTANT MIXES · ${defaultService.displayName.uppercase()}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = style.textMuted,
+                                        letterSpacing = 1.2.sp,
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.PlayArrow,
-                                                contentDescription = "Play",
-                                                tint = brandColor,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = track.title,
-                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                                    color = style.textPrimary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                if (track.artist.isNotBlank()) {
+                                        QuickPlayPresets.forEach { preset ->
+                                            Surface(
+                                                onClick = { onPlayQuickQuery(preset) },
+                                                shape = style.controlShape,
+                                                color = style.chipBackground,
+                                                border = BorderStroke(1.dp, style.cardBorder),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.PlayArrow,
+                                                        contentDescription = null,
+                                                        tint = brandColor,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
                                                     Text(
-                                                        text = track.artist,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = style.textSecondary,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
+                                                        text = preset,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = style.textPrimary,
                                                     )
                                                 }
                                             }
                                         }
                                     }
                                 }
-                            }
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(18.dp),
-                            verticalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+
                                 Text(
-                                    text = "QUICK PLAY · ${defaultService.displayName.uppercase()}",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    text = "Tip: Say \"Play acoustic jazz\" to Gemini to start playing immediately.",
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = style.textMuted,
-                                    letterSpacing = 1.2.sp,
                                 )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    QuickPlayPresets.forEach { preset ->
-                                        Surface(
-                                            onClick = { onPlayQuickQuery(preset) },
-                                            shape = style.controlShape,
-                                            color = style.chipBackground,
-                                            border = BorderStroke(1.dp, style.cardBorder),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.PlayArrow,
-                                                    contentDescription = null,
-                                                    tint = brandColor,
-                                                    modifier = Modifier.size(15.dp),
-                                                )
-                                                Text(
-                                                    text = preset,
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    color = style.textPrimary,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
                             }
-
-                            Text(
-                                text = "Tip: Ask Gemini \"Play chill acoustic\" — it automatically uses ${defaultService.displayName}.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = style.textMuted,
-                            )
                         }
-                    }
-                }
-
-                // Bottom Right: Notification Access Helper (if not granted) + JBL Volume
-                Surface(
-                    shape = style.cardShape,
-                    color = style.cardBackground,
-                    border = BorderStroke(1.dp, style.cardBorder),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        if (!media.hasNotificationAccess) {
-                            Text(
-                                text = "ENABLE LIVE CONTROLS & LYRICS",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = style.accentWarm,
-                                letterSpacing = 1.sp,
-                            )
-                            Text(
-                                text = "Android 15: tap 1. App Info -> ⋮ (top-right) -> Allow restricted settings, then tap 2. Allow Smart Hub.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = style.textSecondary,
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Surface(
-                                    onClick = onOpenOwnAppInfo,
-                                    shape = style.controlShape,
-                                    color = style.accentWarm.copy(alpha = 0.16f),
-                                    border = BorderStroke(1.dp, style.accentWarm.copy(alpha = 0.45f)),
-                                ) {
-                                    Text(
-                                        text = "1. App Info (⋮ Unlock)",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = style.accentWarm,
-                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                                    )
-                                }
-                                Surface(
-                                    onClick = onGrantNotificationAccess,
-                                    shape = style.controlShape,
-                                    color = style.accent.copy(alpha = 0.16f),
-                                    border = BorderStroke(1.dp, style.cardBorderActive),
-                                ) {
-                                    Text(
-                                        text = "2. Allow Smart Hub",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = style.accent,
-                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                                    )
-                                }
-                            }
-                            HorizontalDivider(color = style.cardBorder)
-                        }
-
-                        VolumeBarRow(
-                            volumePercent = media.mediaVolumePercent,
-                            style = style,
-                            onVolumeChange = onVolumeChange,
-                        )
                     }
                 }
             }
@@ -440,25 +418,34 @@ fun MusicHandoffDashboard(
 }
 
 @Composable
-private fun SpotifyHeroPanel(
+private fun NowPlayingIdleControlDeck(
+    defaultService: DefaultMusicService,
     media: MediaPlaybackState,
     spotify: SpotifyConnectState,
     brandColor: Color,
     style: HubVisualStyle,
-    onContinueOnTablet: () -> Unit,
-    onResumeSpotify: () -> Unit,
-    onOpenSpotify: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onSkipNext: () -> Unit,
+    onContinueSpotifyOnTablet: () -> Unit,
+    onVolumeChange: (Int) -> Unit,
+    onOpenOwnAppInfo: () -> Unit,
+    onGrantNotificationAccess: () -> Unit,
 ) {
-    val remote = spotify.currentOrRecentTrack
+    val remote = if (defaultService == DefaultMusicService.SPOTIFY && spotify.isConnected) {
+        spotify.currentOrRecentTrack
+    } else {
+        null
+    }
+    val lastLocal = media.lastLocalTrack
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .padding(22.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Header Badge
+        // Top Status Eyebrow
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -469,219 +456,348 @@ private fun SpotifyHeroPanel(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
-                    imageVector = if (remote != null) Icons.Rounded.DirectionsCar else Icons.Rounded.CastConnected,
+                    imageVector = when {
+                        remote != null -> Icons.Rounded.DirectionsCar
+                        spotify.isConnected && defaultService == DefaultMusicService.SPOTIFY -> Icons.Rounded.CastConnected
+                        else -> Icons.Rounded.MusicNote
+                    },
                     contentDescription = null,
                     tint = brandColor,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(17.dp),
                 )
-                val badgeText = when {
+                val eyebrow = when {
                     remote?.isCurrentlyPlaying == true && !remote.deviceName.isNullOrBlank() ->
                         "PLAYING ON ${remote.deviceName.uppercase()}"
-                    remote?.isRemoteSessionActive == true && !remote.deviceName.isNullOrBlank() ->
-                        "PAUSED ON ${remote.deviceName.uppercase()}"
                     remote != null ->
-                        "CONTINUE FROM CAR / PHONE"
-                    spotify.isConnected ->
-                        "SPOTIFY CONNECT READY"
+                        "READY TO CONTINUE · SPOTIFY"
+                    lastLocal != null ->
+                        "LAST PLAYED · ${lastLocal.sourceLabel.uppercase()}"
                     else ->
-                        "SPOTIFY · DEFAULT MUSIC"
+                        "NOW PLAYING · ${defaultService.displayName.uppercase()}"
                 }
                 Text(
-                    text = badgeText,
+                    text = eyebrow,
                     style = MaterialTheme.typography.labelMedium,
                     color = brandColor,
-                    letterSpacing = 1.2.sp,
+                    letterSpacing = 1.1.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
 
-        // Center Track / Prompt Content
-        if (spotify.isConnected && remote != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+        // Center Artwork + Track Title + Artist
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(116.dp)
+                    .clip(style.controlShape)
+                    .background(brandColor.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(116.dp)
-                        .clip(style.controlShape)
-                        .background(brandColor.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val bmp = remote.artworkBitmap
-                    if (bmp != null) {
-                        Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = remote.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.MusicNote,
-                            contentDescription = null,
-                            tint = brandColor,
-                            modifier = Modifier.size(44.dp),
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = remote.title,
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium),
-                        color = style.textPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                val bmp = remote?.artworkBitmap
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = remote.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
                     )
-                    if (remote.artist.isNotBlank()) {
-                        Text(
-                            text = remote.artist,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = style.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (remote.album.isNotBlank()) {
-                        Text(
-                            text = remote.album,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = style.textMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        tint = brandColor,
+                        modifier = Modifier.size(48.dp),
+                    )
                 }
             }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                val displayTitle = remote?.title
+                    ?: lastLocal?.title
+                    ?: "Ready on JBL Speakers"
+                val displayArtist = remote?.artist
+                    ?: lastLocal?.artist?.ifBlank { lastLocal.sourceLabel }
+                    ?: "Tap Play to resume or choose a playlist"
+                val displaySub = remote?.album?.takeIf { it.isNotBlank() }
+                    ?: if (!media.hasNotificationAccess) "Unlock Notification Access below for live art & lyrics" else null
+
                 Text(
-                    text = if (spotify.isConnected) {
-                        "Ready to Play on JBL Speakers"
-                    } else {
-                        "Continue Your Car Music Here"
-                    },
+                    text = displayTitle,
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium),
                     color = style.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = if (spotify.isConnected) {
-                        spotify.errorMessage
-                            ?: spotify.statusMessage
-                            ?: "Start playing on your phone or car and tap Sync to hand off here."
-                    } else {
-                        "Connect your Spotify account (free PKCE sign-in in Settings) so Smart Hub automatically shows what was playing in your car and transfers it to this tablet with 1 tap."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = displayArtist,
+                    style = MaterialTheme.typography.titleMedium,
                     color = style.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                media.lastLocalTrack?.takeIf { it.sourceApp.packageName == DefaultMusicService.SPOTIFY.packageName }?.let { last ->
+                if (!displaySub.isNullOrBlank()) {
                     Text(
-                        text = "Last played on tablet: ${last.title}${if (last.artist.isNotBlank()) " — ${last.artist}" else ""}",
+                        text = displaySub,
                         style = MaterialTheme.typography.bodySmall,
                         color = style.textMuted,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
 
-        // Action Buttons Row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (spotify.isConnected) {
-                Surface(
-                    onClick = onContinueOnTablet,
-                    shape = style.controlShape,
-                    color = brandColor.copy(alpha = 0.22f),
-                    border = BorderStroke(1.dp, brandColor.copy(alpha = 0.7f)),
+        // Bottom Controls: Real In-App Transport Deck + Optional Car Handoff / Access Strip + JBL Volume
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                // Real Prev / Play / Next Controls (stays inside Glass Horizon!)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (spotify.isTransferring) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = brandColor,
-                            )
-                        } else {
-                            Icon(Icons.Rounded.PlayArrow, null, tint = brandColor, modifier = Modifier.size(20.dp))
-                        }
-                        Text(
-                            text = if (remote?.isCurrentlyPlaying == true) {
-                                "Transfer to Tablet"
+                    IdleTransportButton(
+                        icon = Icons.Rounded.SkipPrevious,
+                        description = "Previous",
+                        highlighted = false,
+                        size = 44.dp,
+                        style = style,
+                        onClick = onSkipPrevious,
+                    )
+                    IdleTransportButton(
+                        icon = Icons.Rounded.PlayArrow,
+                        description = "Play / Resume",
+                        highlighted = true,
+                        size = 54.dp,
+                        style = style,
+                        onClick = {
+                            if (remote != null && defaultService == DefaultMusicService.SPOTIFY && spotify.isConnected) {
+                                onContinueSpotifyOnTablet()
                             } else {
-                                "Continue on Tablet"
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            color = style.textPrimary,
-                        )
-                    }
+                                onTogglePlayPause()
+                            }
+                        },
+                    )
+                    IdleTransportButton(
+                        icon = Icons.Rounded.SkipNext,
+                        description = "Next",
+                        highlighted = false,
+                        size = 44.dp,
+                        style = style,
+                        onClick = onSkipNext,
+                    )
                 }
-            } else {
-                Surface(
-                    onClick = onOpenSettings,
-                    shape = style.controlShape,
-                    color = brandColor.copy(alpha = 0.22f),
-                    border = BorderStroke(1.dp, brandColor.copy(alpha = 0.7f)),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+
+                // Secondary contextual pill: Car Transfer OR Notification Access Unlock
+                if (remote != null && defaultService == DefaultMusicService.SPOTIFY && spotify.isConnected) {
+                    Surface(
+                        onClick = onContinueSpotifyOnTablet,
+                        shape = style.controlShape,
+                        color = brandColor.copy(alpha = 0.2f),
+                        border = BorderStroke(1.dp, brandColor.copy(alpha = 0.65f)),
                     ) {
-                        Icon(Icons.Rounded.Settings, null, tint = brandColor, modifier = Modifier.size(18.dp))
-                        Text(
-                            text = "Connect Spotify (Car Handoff)",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = style.textPrimary,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (spotify.isTransferring) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                    color = brandColor,
+                                )
+                            } else {
+                                Icon(Icons.Rounded.DirectionsCar, null, tint = brandColor, modifier = Modifier.size(16.dp))
+                            }
+                            Text(
+                                text = "Transfer Here",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = style.textPrimary,
+                            )
+                        }
                     }
-                }
-                Surface(
-                    onClick = onResumeSpotify,
-                    shape = style.controlShape,
-                    color = style.chipBackground,
-                    border = BorderStroke(1.dp, style.cardBorder),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, null, tint = style.textPrimary, modifier = Modifier.size(18.dp))
-                        Text("Resume", style = MaterialTheme.typography.labelLarge, color = style.textPrimary)
+                } else if (!media.hasNotificationAccess) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(
+                            onClick = onOpenOwnAppInfo,
+                            shape = style.controlShape,
+                            color = style.accentWarm.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, style.accentWarm.copy(alpha = 0.5f)),
+                        ) {
+                            Text(
+                                text = "1. Unlock",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = style.accentWarm,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            )
+                        }
+                        Surface(
+                            onClick = onGrantNotificationAccess,
+                            shape = style.controlShape,
+                            color = style.accent.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, style.cardBorderActive),
+                        ) {
+                            Text(
+                                text = "2. Allow Access",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = style.accent,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            )
+                        }
                     }
                 }
             }
 
-            Surface(
-                onClick = onOpenSpotify,
-                shape = style.controlShape,
-                color = style.chipBackground,
-                border = BorderStroke(1.dp, style.cardBorder),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+            VolumeBarRow(
+                volumePercent = media.mediaVolumePercent,
+                style = style,
+                onVolumeChange = onVolumeChange,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecentTracksPanel(
+    spotifyConnect: SpotifyConnectState,
+    localRecent: List<LastPlayedLocalTrack>,
+    style: HubVisualStyle,
+    onContinueSpotifyTrack: (SpotifyRemoteTrack) -> Unit,
+    onPlayLocalTrack: (LastPlayedLocalTrack) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val hasSpotifyRecent = spotifyConnect.isConnected && spotifyConnect.recentTracks.isNotEmpty()
+    if (!hasSpotifyRecent && localRecent.isEmpty()) {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            Text(
+                text = "Recently played songs on this tablet or in your car will appear here.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = style.textMuted,
+            )
+        }
+        return
+    }
+
+    LazyColumn(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(bottom = 6.dp),
+    ) {
+        if (hasSpotifyRecent) {
+            item(key = "hdr_spotify_recent") {
+                Text(
+                    text = "CAR & PHONE · SPOTIFY",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = style.textMuted,
+                    letterSpacing = 1.1.sp,
+                )
+            }
+            items(spotifyConnect.recentTracks.take(5), key = { "sp_rec_${it.trackUri}" }) { track ->
+                Surface(
+                    onClick = { onContinueSpotifyTrack(track) },
+                    shape = style.controlShape,
+                    color = style.chipBackground,
+                    border = BorderStroke(1.dp, style.cardBorder),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = style.textSecondary, modifier = Modifier.size(16.dp))
-                    Text("Open Spotify", style = MaterialTheme.typography.labelLarge, color = style.textSecondary)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Play",
+                            tint = Color(DefaultMusicService.SPOTIFY.brandColorArgb),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = track.title,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                color = style.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (track.artist.isNotBlank()) {
+                                Text(
+                                    text = track.artist,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = style.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (localRecent.isNotEmpty()) {
+            item(key = "hdr_local_recent") {
+                if (hasSpotifyRecent) Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "RECENT ON THIS TABLET",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = style.textMuted,
+                    letterSpacing = 1.1.sp,
+                )
+            }
+            items(localRecent.take(8), key = { "loc_${it.title}_${it.artist}_${it.playedAtMillis}" }) { track ->
+                Surface(
+                    onClick = { onPlayLocalTrack(track) },
+                    shape = style.controlShape,
+                    color = style.chipBackground,
+                    border = BorderStroke(1.dp, style.cardBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Replay",
+                            tint = Color(track.sourceApp.brandColorArgb),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = track.title,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                color = style.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val sub = listOf(track.artist, track.sourceLabel)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · ")
+                            if (sub.isNotBlank()) {
+                                Text(
+                                    text = sub,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = style.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -689,118 +805,62 @@ private fun SpotifyHeroPanel(
 }
 
 @Composable
-private fun YouTubeMusicHeroPanel(
-    media: MediaPlaybackState,
-    brandColor: Color,
+private fun MusicDeckTabChip(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
     style: HubVisualStyle,
-    onResumeYouTubeMusic: () -> Unit,
-    onOpenYouTubeMusic: () -> Unit,
+    onClick: () -> Unit,
 ) {
-    val lastLocal = media.lastLocalTrack?.takeIf {
-        it.sourceApp.packageName == DefaultMusicService.YOUTUBE_MUSIC.packageName
-    } ?: media.lastLocalTrack
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+    Surface(
+        onClick = onClick,
+        shape = style.controlShape,
+        color = if (selected) style.accent.copy(alpha = 0.2f) else style.chipBackground,
+        border = BorderStroke(1.dp, if (selected) style.cardBorderActive else style.cardBorder),
     ) {
         Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .background(brandColor, shape = style.pillShape),
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) style.accent else style.textSecondary,
+                modifier = Modifier.size(15.dp),
             )
             Text(
-                text = "YOUTUBE MUSIC · DEFAULT MUSIC",
-                style = MaterialTheme.typography.labelMedium,
-                color = brandColor,
-                letterSpacing = 1.2.sp,
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) style.textPrimary else style.textSecondary,
             )
         }
+    }
+}
 
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (lastLocal != null) {
-                Text(
-                    text = "LAST PLAYED ON TABLET",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = style.textMuted,
-                    letterSpacing = 1.sp,
-                )
-                Text(
-                    text = lastLocal.title,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium),
-                    color = style.textPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (lastLocal.artist.isNotBlank()) {
-                    Text(
-                        text = lastLocal.artist,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = style.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            } else {
-                Text(
-                    text = "Ready for YouTube Music",
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium),
-                    color = style.textPrimary,
-                )
-            }
-
-            Text(
-                text = "Google doesn't expose a YouTube Music car-to-tablet handoff API. Tap Resume to pick up on this tablet, pick a Quick Play mix on the right, or stream from your phone via Lenovo Bluetooth Speaker Mode.",
-                style = MaterialTheme.typography.bodySmall,
-                color = style.textMuted,
+@Composable
+private fun IdleTransportButton(
+    icon: ImageVector,
+    description: String,
+    highlighted: Boolean,
+    size: Dp,
+    style: HubVisualStyle,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = style.pillShape,
+        color = if (highlighted) style.accent else style.chipBackground,
+        border = BorderStroke(1.dp, if (highlighted) style.accent else style.cardBorder),
+        modifier = Modifier.size(size),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = description,
+                tint = if (highlighted) Color.Black else style.textPrimary,
+                modifier = Modifier.size(size * 0.54f),
             )
-        }
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                onClick = onResumeYouTubeMusic,
-                shape = style.controlShape,
-                color = brandColor.copy(alpha = 0.22f),
-                border = BorderStroke(1.dp, brandColor.copy(alpha = 0.7f)),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, null, tint = brandColor, modifier = Modifier.size(20.dp))
-                    Text(
-                        text = "Resume YouTube Music",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = style.textPrimary,
-                    )
-                }
-            }
-
-            Surface(
-                onClick = onOpenYouTubeMusic,
-                shape = style.controlShape,
-                color = style.chipBackground,
-                border = BorderStroke(1.dp, style.cardBorder),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = style.textSecondary, modifier = Modifier.size(16.dp))
-                    Text("Open App", style = MaterialTheme.typography.labelLarge, color = style.textSecondary)
-                }
-            }
         }
     }
 }

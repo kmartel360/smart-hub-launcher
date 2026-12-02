@@ -59,9 +59,7 @@ import com.smarthub.launcher.data.SpotifyConnectProtocol
 import com.smarthub.launcher.data.model.CitySearchResult
 import com.smarthub.launcher.data.model.DefaultMusicService
 import com.smarthub.launcher.data.model.GeminiModelOption
-import com.smarthub.launcher.data.model.HubThemePreset
 import com.smarthub.launcher.data.model.SmartHomeProvider
-import com.smarthub.launcher.data.model.SurfaceStyle
 import com.smarthub.launcher.ui.GlanceDataState
 import com.smarthub.launcher.ui.theme.HubVisualStyle
 
@@ -73,8 +71,6 @@ fun SmartHubSettingsSheet(
     cityQuery: String,
     cityResults: List<CitySearchResult>,
     isSearchingCities: Boolean,
-    onSetTheme: (HubThemePreset) -> Unit,
-    onSetSurfaceStyle: (SurfaceStyle) -> Unit,
     onSetShowWeather: (Boolean) -> Unit,
     onSetShowCalendar: (Boolean) -> Unit,
     onSetShowTasks: (Boolean) -> Unit,
@@ -150,7 +146,7 @@ fun SmartHubSettingsSheet(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(if (style.isGlassHorizon) Color(0xEB0B1224) else Color.Black.copy(alpha = 0.94f))
+            .background(Color(0xEB0B1224))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -258,64 +254,22 @@ fun SmartHubSettingsSheet(
                     .weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
             ) {
-                // LEFT COLUMN: Appearance, Widgets & Ambient Triggers
+                // LEFT COLUMN: Widgets & Ambient Triggers
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    SettingsSectionCard(title = "THEME & SURFACE LOOK", style = style) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            HubThemePreset.entries.forEach { preset ->
-                                SelectableChip(
-                                    label = preset.displayName,
-                                    selected = settings.theme == preset,
-                                    style = style,
-                                    onClick = { onSetTheme(preset) },
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-                        HorizontalDivider(color = style.cardBorder)
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Corner & Card Style",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = style.textPrimary,
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                SurfaceStyle.entries.forEach { surfaceStyle ->
-                                    SelectableChip(
-                                        label = surfaceStyle.displayName,
-                                        selected = settings.surfaceStyle == surfaceStyle,
-                                        style = style,
-                                        onClick = { onSetSurfaceStyle(surfaceStyle) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-
                     SettingsSectionCard(title = "HOME & AMBIENT WIDGETS", style = style) {
                         val isPureClockOnly = !settings.showWeatherWidget &&
                             !settings.showCalendarWidget &&
                             !settings.showTasksWidget &&
                             !settings.showMediaWidget
                         ToggleRow("Weather Card", settings.showWeatherWidget, style, onSetShowWeather)
+                        ToggleRow("Now Playing (Compact Card)", settings.showMediaWidget, style, onSetShowMedia)
                         ToggleRow("Google Calendar (Up Next)", settings.showCalendarWidget, style, onSetShowCalendar)
                         ToggleRow("Tasks & Reminders", settings.showTasksWidget, style, onSetShowTasks)
-                        ToggleRow("Now Playing (Compact Card)", settings.showMediaWidget, style, onSetShowMedia)
                         ToggleRow("Next Alarm & Active Timer Pills", settings.showTimerAlarmPill, style, onSetShowTimerPill)
 
                         Spacer(modifier = Modifier.height(8.dp))
@@ -340,6 +294,7 @@ fun SmartHubSettingsSheet(
                                 Surface(
                                     onClick = {
                                         onSetShowWeather(true)
+                                        onSetShowMedia(true)
                                         onSetShowCalendar(true)
                                     },
                                     shape = style.controlShape,
@@ -347,7 +302,7 @@ fun SmartHubSettingsSheet(
                                     border = BorderStroke(1.dp, style.cardBorder),
                                 ) {
                                     Text(
-                                        text = "Restore Clock + Weather + Calendar",
+                                        text = "Restore Default Home Widgets",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = style.textPrimary,
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),

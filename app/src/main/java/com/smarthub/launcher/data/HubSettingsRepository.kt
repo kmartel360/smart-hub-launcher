@@ -12,8 +12,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.smarthub.launcher.data.model.DefaultMusicService
 import com.smarthub.launcher.data.model.HubSettings
-import com.smarthub.launcher.data.model.HubThemePreset
-import com.smarthub.launcher.data.model.SurfaceStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -21,14 +19,11 @@ private val Context.hubSettingsStore: DataStore<Preferences> by preferencesDataS
 
 class HubSettingsRepository(private val context: Context) {
     private object Keys {
-        // v2 keys cleanly migrate existing installs to the new Glass Horizon + Rounded Glass default
-        val THEME = stringPreferencesKey("theme_preset_v2")
-        val SURFACE_STYLE = stringPreferencesKey("surface_style_v2")
         val DEFAULT_MUSIC_SERVICE = stringPreferencesKey("default_music_service")
         val SHOW_WEATHER = booleanPreferencesKey("show_weather_widget")
         val SHOW_CALENDAR = booleanPreferencesKey("show_calendar_widget")
         val SHOW_TASKS = booleanPreferencesKey("show_tasks_widget")
-        val SHOW_MEDIA = booleanPreferencesKey("show_media_widget")
+        val SHOW_MEDIA = booleanPreferencesKey("show_media_widget_v2")
         val SHOW_TIMER_PILL = booleanPreferencesKey("show_timer_alarm_pill")
         val USE_FAHRENHEIT = booleanPreferencesKey("use_fahrenheit")
         val TIME_FORMAT_MODE = intPreferencesKey("time_format_mode") // 0 = system, 1 = 12h, 2 = 24h
@@ -41,14 +36,6 @@ class HubSettingsRepository(private val context: Context) {
     }
 
     val settings: Flow<HubSettings> = context.hubSettingsStore.data.map { prefs ->
-        val theme = prefs[Keys.THEME]?.let { name ->
-            HubThemePreset.entries.firstOrNull { it.name == name }
-        } ?: HubThemePreset.GLASS_HORIZON
-
-        val surface = prefs[Keys.SURFACE_STYLE]?.let { name ->
-            SurfaceStyle.entries.firstOrNull { it.name == name }
-        } ?: SurfaceStyle.ROUNDED_GLASS
-
         val defaultMusic = prefs[Keys.DEFAULT_MUSIC_SERVICE]?.let { name ->
             DefaultMusicService.entries.firstOrNull { it.name == name }
         } ?: DefaultMusicService.SPOTIFY
@@ -60,13 +47,11 @@ class HubSettingsRepository(private val context: Context) {
         }
 
         HubSettings(
-            theme = theme,
-            surfaceStyle = surface,
             defaultMusicService = defaultMusic,
             showWeatherWidget = prefs[Keys.SHOW_WEATHER] ?: true,
             showCalendarWidget = prefs[Keys.SHOW_CALENDAR] ?: true,
             showTasksWidget = prefs[Keys.SHOW_TASKS] ?: false,
-            showMediaWidget = prefs[Keys.SHOW_MEDIA] ?: false,
+            showMediaWidget = prefs[Keys.SHOW_MEDIA] ?: true,
             showTimerAlarmPill = prefs[Keys.SHOW_TIMER_PILL] ?: true,
             useFahrenheit = prefs[Keys.USE_FAHRENHEIT] ?: true,
             use24HourOverride = timeOverride,
@@ -77,14 +62,6 @@ class HubSettingsRepository(private val context: Context) {
             latitude = prefs[Keys.LATITUDE],
             longitude = prefs[Keys.LONGITUDE],
         )
-    }
-
-    suspend fun setTheme(theme: HubThemePreset) {
-        context.hubSettingsStore.edit { it[Keys.THEME] = theme.name }
-    }
-
-    suspend fun setSurfaceStyle(style: SurfaceStyle) {
-        context.hubSettingsStore.edit { it[Keys.SURFACE_STYLE] = style.name }
     }
 
     suspend fun setDefaultMusicService(service: DefaultMusicService) {

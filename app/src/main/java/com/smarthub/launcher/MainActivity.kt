@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
             mediaRepository = app.mediaRepository,
             lyricsRepository = app.lyricsRepository,
             spotifyConnectRepository = app.spotifyConnectRepository,
+            playlistsRepository = app.playlistsRepository,
             smartHomeRepository = app.smartHomeRepository,
             dashboardPagesRepository = app.dashboardPagesRepository,
             geminiAssistantRepository = app.geminiAssistantRepository,

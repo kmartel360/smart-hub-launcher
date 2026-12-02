@@ -411,6 +411,7 @@ fun InlineGeminiAnswerCard(
     onExpandFullCanvas: () -> Unit,
     onOpenSettingsForApiKey: () -> Unit,
     onDismiss: () -> Unit,
+    compactStrip: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -418,19 +419,23 @@ fun InlineGeminiAnswerCard(
     val lastAssistant = gemini.messages.lastOrNull { !it.isUser }
     val isShortAnswer = (lastAssistant?.text?.length ?: 0) in 1..150
 
+    // Match the exact Glass Horizon frosted dashboard surface — never a bright floating popup box!
     Surface(
         shape = style.cardShape,
         color = style.cardBackground,
-        border = BorderStroke(1.dp, style.cardBorderActive),
+        border = BorderStroke(1.dp, style.cardBorder),
         modifier = modifier,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 22.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(
+                    horizontal = if (compactStrip) 20.dp else 22.dp,
+                    vertical = if (compactStrip) 12.dp else 18.dp,
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (compactStrip) 8.dp else 12.dp),
         ) {
-            // Minimal Header Strip
+            // Calm Integrated Header Strip
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -440,15 +445,24 @@ fun InlineGeminiAnswerCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val isActiveNow = gemini.isListening || gemini.isThinking || gemini.isSpeaking
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .background(
+                                if (isActiveNow) style.accent else style.textMuted.copy(alpha = 0.6f),
+                                shape = style.pillShape,
+                            ),
+                    )
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = null,
-                        tint = Color(0xFF8AB4F8),
-                        modifier = Modifier.size(16.dp),
+                        tint = style.accent,
+                        modifier = Modifier.size(15.dp),
                     )
                     Text(
                         text = when {
-                            gemini.isListening -> "LISTENING"
+                            gemini.isListening -> "GEMINI · LISTENING"
                             gemini.isThinking -> "GEMINI · THINKING"
                             gemini.isSpeaking -> "GEMINI · SPEAKING"
                             else -> "GEMINI"
@@ -481,65 +495,84 @@ fun InlineGeminiAnswerCard(
                         }
                     }
 
-                    IconButton(onClick = onTogglePin, modifier = Modifier.size(30.dp)) {
+                    IconButton(onClick = onTogglePin, modifier = Modifier.size(28.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.PushPin,
                             contentDescription = if (isPinned) "Unpin answer" else "Pin answer on screen",
                             tint = if (isPinned) style.accent else style.textMuted,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(15.dp),
                         )
                     }
 
                     if (gemini.messages.isNotEmpty()) {
-                        IconButton(onClick = onExpandFullCanvas, modifier = Modifier.size(30.dp)) {
+                        IconButton(onClick = onExpandFullCanvas, modifier = Modifier.size(28.dp)) {
                             Icon(
                                 imageVector = Icons.Rounded.OpenInFull,
                                 contentDescription = "Expand full view",
                                 tint = style.textSecondary,
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(15.dp),
                             )
                         }
                     }
 
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Dismiss",
                             tint = style.textSecondary,
-                            modifier = Modifier.size(17.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
             }
 
-            // Question Eyebrow
-            val promptText = when {
-                gemini.isListening -> gemini.partialTranscript.ifBlank { "Speak now..." }
-                lastUser != null -> "\"${lastUser.text}\""
-                else -> null
-            }
-            if (!promptText.isNullOrBlank()) {
-                Text(
-                    text = promptText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = style.textSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            // Live Thinking / Answer / Error Body
+            // Live Listening / Thinking / Answer / Error Body
             when {
+                gemini.isListening -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = null,
+                            tint = style.accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = gemini.partialTranscript.ifBlank { "Speak now — ask a question, control music, or set a timer..." },
+                            style = if (gemini.partialTranscript.isNotBlank()) {
+                                MaterialTheme.typography.titleMedium
+                            } else {
+                                MaterialTheme.typography.bodyLarge
+                            },
+                            color = if (gemini.partialTranscript.isNotBlank()) style.textPrimary else style.textSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
                 gemini.isThinking -> {
+                    if (lastUser != null) {
+                        Text(
+                            text = "\"${lastUser.text}\"",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = style.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.padding(vertical = 8.dp),
+                        modifier = Modifier.padding(vertical = 4.dp),
                     ) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(17.dp),
                             strokeWidth = 2.dp,
-                            color = Color(0xFF8AB4F8),
+                            color = style.accent,
                         )
                         Text(
                             text = "Thinking...",
@@ -575,16 +608,25 @@ fun InlineGeminiAnswerCard(
                 }
 
                 lastAssistant != null -> {
+                    if (lastUser != null) {
+                        Text(
+                            text = "\"${lastUser.text}\"",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = style.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 260.dp)
+                            .heightIn(max = if (compactStrip) 130.dp else 280.dp)
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
                             text = lastAssistant.text,
-                            style = if (isShortAnswer) {
+                            style = if (isShortAnswer && !compactStrip) {
                                 MaterialTheme.typography.headlineSmall.copy(
                                     fontSize = 22.sp,
                                     lineHeight = 30.sp,
@@ -592,7 +634,7 @@ fun InlineGeminiAnswerCard(
                                 )
                             } else {
                                 MaterialTheme.typography.bodyLarge.copy(
-                                    lineHeight = 23.sp,
+                                    lineHeight = 22.sp,
                                 )
                             },
                             color = style.textPrimary,
@@ -620,7 +662,7 @@ fun InlineGeminiAnswerCard(
                             }
                         }
 
-                        if (lastAssistant.citations.isNotEmpty()) {
+                        if (!compactStrip && lastAssistant.citations.isNotEmpty()) {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -659,10 +701,9 @@ fun InlineGeminiAnswerCard(
                         }
                     }
 
-                    // Hint when long answer (like a recipe) can expand edge-to-edge
-                    if (!isShortAnswer) {
+                    if (!isShortAnswer && !compactStrip) {
                         Text(
-                            text = "Tap Expand (top right) for full-screen reading or Pin to keep while cooking",
+                            text = "Tap Expand for full-screen reading or Pin to keep while cooking",
                             style = MaterialTheme.typography.labelSmall,
                             color = style.textMuted,
                         )

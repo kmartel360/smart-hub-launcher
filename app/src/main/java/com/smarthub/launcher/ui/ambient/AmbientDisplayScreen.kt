@@ -1,13 +1,6 @@
 package com.smarthub.launcher.ui.ambient
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,7 +59,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -220,14 +212,6 @@ fun AmbientDisplayScreen(
             )
         }
 
-        // Animated rain streaks when Sky Reactive + Rain/Thunderstorm
-        if (style.effectiveTheme == HubThemePreset.SKY_REACTIVE &&
-            (glance.weather?.condition == WeatherCondition.RAIN ||
-                glance.weather?.condition == WeatherCondition.THUNDERSTORM)
-        ) {
-            AmbientRainOverlay()
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -276,7 +260,7 @@ fun AmbientDisplayScreen(
                     Surface(
                         shape = style.pillShape,
                         color = style.chipBackground,
-                        border = if (style.isFlatSquare) BorderStroke(1.dp, style.cardBorder) else null,
+                        border = BorderStroke(1.dp, style.cardBorder),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -450,16 +434,13 @@ fun AmbientDisplayScreen(
                         horizontalArrangement = Arrangement.spacedBy(32.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Left Hero Clock Column (lower-left Pixel-Hub anchor in Glass Horizon, centered otherwise)
+                        // Left Hero Clock Column (Glass Horizon lower-left Pixel-Hub anchor)
                         Column(
                             modifier = Modifier
                                 .weight(0.52f)
                                 .fillMaxSize()
-                                .padding(
-                                    start = if (style.isGlassHorizon) 10.dp else 0.dp,
-                                    bottom = if (style.isGlassHorizon) 16.dp else 0.dp,
-                                ),
-                            verticalArrangement = if (style.isGlassHorizon) Arrangement.Bottom else Arrangement.Center,
+                                .padding(start = 10.dp, bottom = 16.dp),
+                            verticalArrangement = Arrangement.Bottom,
                         ) {
                             Row(verticalAlignment = Alignment.Bottom) {
                                 Text(
@@ -1026,38 +1007,6 @@ private fun AmbientTasksCard(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun AmbientRainOverlay() {
-    val transition = rememberInfiniteTransition(label = "ambient_rain")
-    val progress by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "rain_progress",
-    )
-
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val dropCount = 28
-        for (i in 0 until dropCount) {
-            val xFraction = ((i * 37) % 100) / 100f
-            val phase = ((i * 19) % 100) / 100f
-            val yFraction = (progress + phase) % 1f
-            val x = size.width * xFraction
-            val y = size.height * yFraction
-            drawLine(
-                color = Color(0x407DD3FC),
-                start = Offset(x, y),
-                end = Offset(x - 6f, y + 26f),
-                strokeWidth = 2f,
-                cap = StrokeCap.Round,
-            )
         }
     }
 }

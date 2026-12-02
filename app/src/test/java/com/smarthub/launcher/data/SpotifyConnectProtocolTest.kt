@@ -1,6 +1,7 @@
 package com.smarthub.launcher.data
 
 import com.smarthub.launcher.data.model.DefaultMusicService
+import com.smarthub.launcher.data.model.HubPlaylistItem
 import com.smarthub.launcher.data.model.HubSettings
 import com.smarthub.launcher.data.model.SpotifyConnectDevice
 import org.junit.Assert.assertEquals
@@ -147,5 +148,59 @@ class SpotifyConnectProtocolTest {
         val tools = GeminiProtocol.buildToolsJson(enableGoogleSearch = false).toString()
         assertTrue(tools.contains("show_lyrics"))
         assertTrue(tools.contains("show_up_next"))
+    }
+
+    @Test
+    fun parseUserPlaylists_extractsSpotifyCreatedPlaylists() {
+        val sample = """
+            {
+              "items": [
+                {
+                  "id": "pl_123",
+                  "name": "Morning Coffee Jazz",
+                  "uri": "spotify:playlist:pl_123",
+                  "tracks": {"total": 42},
+                  "owner": {"display_name": "Kevin"},
+                  "images": [{"width": 300, "url": "https://i.scdn.co/image/jazz300"}]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val playlists = SpotifyConnectProtocol.parseUserPlaylists(sample)
+        assertEquals(1, playlists.size)
+        assertEquals("Morning Coffee Jazz", playlists[0].name)
+        assertEquals("spotify:playlist:pl_123", playlists[0].uriOrUrl)
+        assertEquals(42, playlists[0].trackCount)
+        assertTrue(playlists[0].isSyncedFromSpotify)
+        assertEquals("42 tracks · By Kevin", playlists[0].subtitle)
+    }
+
+    @Test
+    fun playlistsLogic_roundTripsCustomPlaylistsAndDetectsServiceUrls() {
+        val items = listOf(
+            HubPlaylistItem(
+                id = "custom_1",
+                name = "Workout Mix",
+                subtitle = "Saved link · YouTube Music",
+                service = DefaultMusicService.YOUTUBE_MUSIC,
+                uriOrUrl = "https://music.youtube.com/playlist?list=PL12345",
+            ),
+        )
+        val encoded = PlaylistsLogic.encodePlaylists(items)
+        val decoded = PlaylistsLogic.decodePlaylists(encoded)
+        assertEquals(1, decoded.size)
+        assertEquals("Workout Mix", decoded[0].name)
+        assertEquals(DefaultMusicService.YOUTUBE_MUSIC, decoded[0].service)
+        assertEquals("https://music.youtube.com/playlist?list=PL12345", decoded[0].uriOrUrl)
+
+        assertEquals(
+            DefaultMusicService.YOUTUBE_MUSIC,
+            PlaylistsLogic.inferServiceFromUrl("https://music.youtube.com/playlist?list=ABC", DefaultMusicService.SPOTIFY),
+        )
+        assertEquals(
+            "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M",
+            PlaylistsLogic.extractSpotifyPlaylistUri("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=xyz"),
+        )
     }
 }

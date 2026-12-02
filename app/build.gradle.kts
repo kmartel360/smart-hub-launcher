@@ -19,8 +19,8 @@ android {
         applicationId = "com.smarthub.launcher"
         minSdk = 35
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.11.0-glass-horizon"
+        versionCode = 19
+        versionName = "0.12.0-glass-controls"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

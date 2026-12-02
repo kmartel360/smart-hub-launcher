@@ -14,8 +14,10 @@ import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import android.view.KeyEvent
 import com.smarthub.launcher.data.model.DefaultMusicService
 import com.smarthub.launcher.data.model.LastPlayedLocalTrack
@@ -58,6 +60,7 @@ class MediaRepository(private val context: Context) {
     private val activeControllers = mutableListOf<MediaController>()
     private val controllerCallbacks = mutableMapOf<Int, MediaController.Callback>()
     private var isSessionListenerRegistered = false
+    private var lastRebindRequestMillis = 0L
 
     private val sessionsChangedListener =
         MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
@@ -106,9 +109,24 @@ class MediaRepository(private val context: Context) {
             }
         }
 
+        var fetchFailed = false
         val controllers = runCatching {
             mediaSessionManager.getActiveSessions(listenerComponent)
-        }.getOrDefault(emptyList())
+        }.getOrElse {
+            fetchFailed = true
+            emptyList()
+        }
+
+        // On Android 15+, in-place APK upgrades can leave NotificationListenerService unbound
+        // even though access is granted. Gently ask the system to rebind so live Now Playing recovers!
+        if (controllers.isEmpty() || fetchFailed) {
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastRebindRequestMillis > 10_000L) {
+                lastRebindRequestMillis = now
+                runCatching { NotificationListenerService.requestRebind(listenerComponent) }
+            }
+        }
+
         updateControllers(controllers)
     }
 
@@ -266,29 +284,63 @@ class MediaRepository(private val context: Context) {
         } ?: activeControllers.firstOrNull()
     }
 
+    private fun dispatchMediaKey(keyCode: Int) {
+        val now = SystemClock.uptimeMillis()
+        runCatching {
+            audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+            audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        }
+        mainHandler.postDelayed({ refreshAccessAndSessions() }, 650L)
+        mainHandler.postDelayed({ refreshAccessAndSessions() }, 1_650L)
+    }
+
     fun togglePlayPause() {
-        val controller = currentController() ?: return
-        if (isControllerPlaying(controller)) {
-            controller.transportControls.pause()
+        val controller = currentController()
+        if (controller != null) {
+            if (isControllerPlaying(controller)) {
+                controller.transportControls.pause()
+            } else {
+                controller.transportControls.play()
+            }
         } else {
-            controller.transportControls.play()
+            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
         }
     }
 
     fun pause() {
-        currentController()?.transportControls?.pause()
+        val controller = currentController()
+        if (controller != null) {
+            controller.transportControls.pause()
+        } else {
+            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        }
     }
 
     fun play() {
-        currentController()?.transportControls?.play()
+        val controller = currentController()
+        if (controller != null) {
+            controller.transportControls.play()
+        } else {
+            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+        }
     }
 
     fun skipNext() {
-        currentController()?.transportControls?.skipToNext()
+        val controller = currentController()
+        if (controller != null) {
+            controller.transportControls.skipToNext()
+        } else {
+            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+        }
     }
 
     fun skipPrevious() {
-        currentController()?.transportControls?.skipToPrevious()
+        val controller = currentController()
+        if (controller != null) {
+            controller.transportControls.skipToPrevious()
+        } else {
+            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+        }
     }
 
     fun seekTo(positionMillis: Long) {
@@ -338,8 +390,10 @@ class MediaRepository(private val context: Context) {
     }
 
     /**
-     * Resumes playback on an active paused controller if present; otherwise wakes the user's
-     * chosen default music service (Spotify or YouTube Music) and sends a media PLAY key event.
+     * Resumes playback IN-PLACE without leaving Smart Hub:
+     * 1. If an active MediaController exists, uses transportControls.play().
+     * 2. Otherwise sends hardware KEYCODE_MEDIA_PLAY_PAUSE so the last music service
+     *    (YouTube Music / Spotify) resumes right in the background and populates Now Playing!
      */
     fun resumeDefaultService(defaultService: DefaultMusicService): Boolean {
         val controller = currentController()
@@ -347,14 +401,36 @@ class MediaRepository(private val context: Context) {
             controller.transportControls.play()
             return true
         }
-        val launched = launchPackage(defaultService.packageName)
-        runCatching {
-            val down = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY)
-            val up = KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY)
-            audioManager.dispatchMediaKeyEvent(down)
-            audioManager.dispatchMediaKeyEvent(up)
+        dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+        return true
+    }
+
+    /**
+     * Plays or opens a user-saved playlist (YouTube Music share URL, Spotify URI, or search fallback).
+     */
+    fun openPlaylist(name: String, uriOrUrl: String?, service: DefaultMusicService): Boolean {
+        val cleanUrl = uriOrUrl?.trim().orEmpty()
+        if (cleanUrl.isNotEmpty()) {
+            val targeted = Intent(Intent.ACTION_VIEW, Uri.parse(cleanUrl)).apply {
+                setPackage(service.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val openedTargeted = runCatching {
+                context.startActivity(targeted)
+                true
+            }.getOrDefault(false)
+            if (openedTargeted) return true
+
+            val generic = Intent(Intent.ACTION_VIEW, Uri.parse(cleanUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val openedGeneric = runCatching {
+                context.startActivity(generic)
+                true
+            }.getOrDefault(false)
+            if (openedGeneric) return true
         }
-        return launched
+        return playFromSearch("$name playlist", service.packageName)
     }
 
     /**

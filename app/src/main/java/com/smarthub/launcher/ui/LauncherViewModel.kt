@@ -20,6 +20,8 @@ import com.smarthub.launcher.data.LocalVoiceCommand
 import com.smarthub.launcher.data.LocalVoiceCommandParser
 import com.smarthub.launcher.data.LyricsRepository
 import com.smarthub.launcher.data.MediaRepository
+import com.smarthub.launcher.data.PlaylistsLogic
+import com.smarthub.launcher.data.PlaylistsRepository
 import com.smarthub.launcher.data.SmartHomeRepository
 import com.smarthub.launcher.data.SmartHubToolExecutor
 import com.smarthub.launcher.data.SpotifyConnectRepository
@@ -37,9 +39,9 @@ import com.smarthub.launcher.data.model.DefaultDashboardPages
 import com.smarthub.launcher.data.model.DefaultMusicService
 import com.smarthub.launcher.data.model.GeminiModelOption
 import com.smarthub.launcher.data.model.GeminiUiState
+import com.smarthub.launcher.data.model.HubPlaylistItem
 import com.smarthub.launcher.data.model.HubSettings
 import com.smarthub.launcher.data.model.HubTaskItem
-import com.smarthub.launcher.data.model.HubThemePreset
 import com.smarthub.launcher.data.model.HubWidgetType
 import com.smarthub.launcher.data.model.InstalledApp
 import com.smarthub.launcher.data.model.LastPlayedLocalTrack
@@ -51,7 +53,6 @@ import com.smarthub.launcher.data.model.SmartHomeProvider
 import com.smarthub.launcher.data.model.SmartHomeState
 import com.smarthub.launcher.data.model.SpotifyConnectState
 import com.smarthub.launcher.data.model.SpotifyRemoteTrack
-import com.smarthub.launcher.data.model.SurfaceStyle
 import com.smarthub.launcher.data.model.SystemStatus
 import com.smarthub.launcher.data.model.WakeWordState
 import com.smarthub.launcher.data.model.WeatherSnapshot
@@ -83,6 +84,7 @@ data class GlanceDataState(
     val media: MediaPlaybackState = MediaPlaybackState(),
     val lyrics: LyricsState = LyricsState.Idle,
     val spotifyConnect: SpotifyConnectState = SpotifyConnectState(),
+    val customPlaylists: List<HubPlaylistItem> = emptyList(),
     val smartHome: SmartHomeState = SmartHomeState(),
     val gemini: GeminiUiState = GeminiUiState(),
     val appUpdate: AppUpdateState = AppUpdateState(),
@@ -164,6 +166,7 @@ class LauncherViewModel(
     private val mediaRepository: MediaRepository,
     private val lyricsRepository: LyricsRepository,
     private val spotifyConnectRepository: SpotifyConnectRepository,
+    private val playlistsRepository: PlaylistsRepository,
     private val smartHomeRepository: SmartHomeRepository,
     private val dashboardPagesRepository: DashboardPagesRepository,
     private val geminiAssistantRepository: GeminiAssistantRepository,
@@ -213,11 +216,12 @@ class LauncherViewModel(
                 geminiAssistantRepository.state,
                 appUpdateRepository.state,
                 wakeWordEngine.state,
-            ) { geminiState, updateState, wakeState ->
-                Triple(geminiState, updateState, wakeState)
+                playlistsRepository.customPlaylists,
+            ) { geminiState, updateState, wakeState, customPlaylists ->
+                Quad(geminiState, updateState, wakeState, customPlaylists)
             },
-        ) { mediaState, lyricsState, spotifyState, smartHomeState, extrasTriple ->
-            Quint(mediaState, lyricsState, spotifyState, smartHomeState, extrasTriple)
+        ) { mediaState, lyricsState, spotifyState, smartHomeState, extrasQuad ->
+            Quint(mediaState, lyricsState, spotifyState, smartHomeState, extrasQuad)
         },
     ) { base, hasCalPerm, tasks, timing, mediaExtras ->
         base.copy(
@@ -234,6 +238,7 @@ class LauncherViewModel(
             gemini = mediaExtras.fifth.first,
             appUpdate = mediaExtras.fifth.second,
             wakeWord = mediaExtras.fifth.third,
+            customPlaylists = mediaExtras.fifth.fourth,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -489,6 +494,7 @@ class LauncherViewModel(
                     GeminiDisplayMode.INLINE
                 },
                 isGeminiTyping = true,
+                isAmbientModeOpen = false,
                 isQuickAppsMenuOpen = false,
                 isDrawerOpen = false,
             )
@@ -516,6 +522,7 @@ class LauncherViewModel(
                 geminiDisplayMode = GeminiDisplayMode.FULL_CANVAS,
                 isGeminiPinned = true,
                 isGeminiTyping = false,
+                isAmbientModeOpen = false,
                 isQuickAppsMenuOpen = false,
                 isDrawerOpen = false,
             )
@@ -603,6 +610,7 @@ class LauncherViewModel(
                     GeminiDisplayMode.INLINE
                 },
                 isGeminiTyping = false,
+                isAmbientModeOpen = false,
                 isQuickAppsMenuOpen = false,
                 isDrawerOpen = false,
             )
@@ -1172,14 +1180,6 @@ class LauncherViewModel(
     }
 
     // Settings Mutations
-    fun setTheme(theme: HubThemePreset) {
-        viewModelScope.launch { hubSettingsRepository.setTheme(theme) }
-    }
-
-    fun setSurfaceStyle(style: SurfaceStyle) {
-        viewModelScope.launch { hubSettingsRepository.setSurfaceStyle(style) }
-    }
-
     fun setDefaultMusicService(service: DefaultMusicService) {
         viewModelScope.launch {
             hubSettingsRepository.setDefaultMusicService(service)
@@ -1558,6 +1558,68 @@ class LauncherViewModel(
         }
     }
 
+    fun refreshMediaSessions() {
+        mediaRepository.refreshAccessAndSessions()
+        if (spotifyConnectRepository.state.value.isConnected) {
+            viewModelScope.launch { spotifyConnectRepository.refreshRemoteState() }
+        }
+    }
+
+    fun playPlaylist(playlist: HubPlaylistItem) {
+        viewModelScope.launch {
+            localState.update { it.copy(showMusicSourcesDashboard = false) }
+            val spotifyUri = PlaylistsLogic.extractSpotifyPlaylistUri(playlist.uriOrUrl)
+                ?: playlist.uriOrUrl?.takeIf { it.startsWith("spotify:") }
+
+            if (playlist.service == DefaultMusicService.SPOTIFY &&
+                spotifyUri != null &&
+                spotifyConnectRepository.state.value.isConnected
+            ) {
+                val (ok, msg) = spotifyConnectRepository.playPlaylistOnTablet(
+                    playlistName = playlist.name,
+                    playlistUri = spotifyUri,
+                    onWakeLocalSpotify = { uri -> mediaRepository.openSpotifyUri(uri) },
+                )
+                showFeedback(msg)
+                if (ok) {
+                    mediaRepository.refreshAccessAndSessions()
+                    return@launch
+                }
+            }
+
+            val opened = mediaRepository.openPlaylist(
+                name = playlist.name,
+                uriOrUrl = playlist.uriOrUrl,
+                service = playlist.service,
+            )
+            if (opened) {
+                showFeedback("Starting \"${playlist.name}\" on ${playlist.service.displayName}")
+                kotlinx.coroutines.delay(2_200L)
+                mediaRepository.refreshAccessAndSessions()
+            } else {
+                showFeedback("${playlist.service.displayName} is not installed on this tablet")
+            }
+        }
+    }
+
+    fun addCustomPlaylist(name: String, service: DefaultMusicService, uriOrUrl: String?) {
+        viewModelScope.launch {
+            val created = playlistsRepository.addPlaylist(name = name, service = service, uriOrUrl = uriOrUrl)
+            if (created != null) {
+                showFeedback("Saved playlist \"${created.name}\"")
+            } else {
+                showFeedback("Enter a playlist name first")
+            }
+        }
+    }
+
+    fun removeCustomPlaylist(playlistId: String) {
+        viewModelScope.launch {
+            playlistsRepository.removePlaylist(playlistId)
+            showFeedback("Removed playlist")
+        }
+    }
+
     // Smart Home Controls (Home Assistant / Google Home / Demo)
     fun setSmartHomeProvider(provider: SmartHomeProvider) {
         viewModelScope.launch { smartHomeRepository.setProvider(provider) }
@@ -1637,7 +1699,7 @@ class LauncherViewModel(
             hubSettingsRepository.setShowWeather(true)
             hubSettingsRepository.setShowCalendar(true)
             hubSettingsRepository.setShowTasks(false)
-            hubSettingsRepository.setShowMedia(false)
+            hubSettingsRepository.setShowMedia(true)
             showFeedback("Restored Home, Music & Smart Home default pages")
         }
     }
@@ -1825,6 +1887,7 @@ class LauncherViewModel(
         private val mediaRepository: MediaRepository,
         private val lyricsRepository: LyricsRepository,
         private val spotifyConnectRepository: SpotifyConnectRepository,
+        private val playlistsRepository: PlaylistsRepository,
         private val smartHomeRepository: SmartHomeRepository,
         private val dashboardPagesRepository: DashboardPagesRepository,
         private val geminiAssistantRepository: GeminiAssistantRepository,
@@ -1847,6 +1910,7 @@ class LauncherViewModel(
                 mediaRepository = mediaRepository,
                 lyricsRepository = lyricsRepository,
                 spotifyConnectRepository = spotifyConnectRepository,
+                playlistsRepository = playlistsRepository,
                 smartHomeRepository = smartHomeRepository,
                 dashboardPagesRepository = dashboardPagesRepository,
                 geminiAssistantRepository = geminiAssistantRepository,

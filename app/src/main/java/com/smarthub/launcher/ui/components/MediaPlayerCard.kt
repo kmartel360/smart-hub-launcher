@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.smarthub.launcher.data.model.DefaultMusicService
 import com.smarthub.launcher.data.model.HubThemePreset
 import com.smarthub.launcher.data.model.MediaFormatting
 import com.smarthub.launcher.data.model.MediaPlaybackState
@@ -63,9 +64,29 @@ fun HomeMediaPlayerCard(
     onLaunchYouTubeMusic: () -> Unit,
     onGrantNotificationAccess: () -> Unit,
     onOpenAppInfo: (() -> Unit)? = null,
+    defaultService: DefaultMusicService = DefaultMusicService.SPOTIFY,
+    compactHomeMode: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val session = media.activeSession
+
+    if (compactHomeMode) {
+        CompactHomeNowPlayingCard(
+            media = media,
+            session = session,
+            nowElapsedMillis = nowElapsedMillis,
+            defaultService = defaultService,
+            style = style,
+            onTogglePlayPause = onTogglePlayPause,
+            onSkipPrevious = onSkipPrevious,
+            onSkipNext = onSkipNext,
+            onOpenMusicPage = onOpenActiveApp,
+            onGrantNotificationAccess = onGrantNotificationAccess,
+            onOpenAppInfo = onOpenAppInfo,
+            modifier = modifier,
+        )
+        return
+    }
 
     Surface(
         shape = style.cardShape,
@@ -176,31 +197,76 @@ fun HomeMediaPlayerCard(
                     }
                 }
             } else if (session == null) {
-                // Idle: Ready with one-tap Spotify & YouTube Music + JBL Volume
+                // Idle: Ready with real in-place transport controls + last played + JBL Volume
+                val last = media.lastLocalTrack
+                val brand = Color((last?.sourceApp ?: defaultService.sourceApp).brandColorArgb)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Nothing playing",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = style.textPrimary,
-                    )
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenActiveApp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        QuickSourceChip(
-                            label = "Spotify",
-                            brandColor = Color(MediaSourceApp.SPOTIFY.brandColorArgb),
-                            style = style,
-                            onClick = onLaunchSpotify,
-                            modifier = Modifier.weight(1f),
-                        )
-                        QuickSourceChip(
-                            label = "YouTube Music",
-                            brandColor = Color(MediaSourceApp.YOUTUBE_MUSIC.brandColorArgb),
-                            style = style,
-                            onClick = onLaunchYouTubeMusic,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(style.controlShape)
+                                .background(brand.copy(alpha = 0.2f)),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MusicNote,
+                                contentDescription = null,
+                                tint = brand,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = last?.title ?: "Ready to play",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = style.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = last?.artist?.ifBlank { last.sourceLabel } ?: "${defaultService.displayName} · Tap Play",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = style.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            TransportButton(
+                                icon = Icons.Rounded.SkipPrevious,
+                                description = "Previous",
+                                style = style,
+                                highlighted = false,
+                                size = 32.dp,
+                                onClick = onSkipPrevious,
+                            )
+                            TransportButton(
+                                icon = Icons.Rounded.PlayArrow,
+                                description = "Play",
+                                style = style,
+                                highlighted = true,
+                                size = 36.dp,
+                                onClick = onTogglePlayPause,
+                            )
+                            TransportButton(
+                                icon = Icons.Rounded.SkipNext,
+                                description = "Next",
+                                style = style,
+                                highlighted = false,
+                                size = 32.dp,
+                                onClick = onSkipNext,
+                            )
+                        }
                     }
                     VolumeBarRow(
                         volumePercent = media.mediaVolumePercent,
@@ -318,6 +384,206 @@ fun HomeMediaPlayerCard(
                         onVolumeChange = onVolumeChange,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactHomeNowPlayingCard(
+    media: MediaPlaybackState,
+    session: MediaSessionInfo?,
+    nowElapsedMillis: Long,
+    defaultService: DefaultMusicService,
+    style: HubVisualStyle,
+    onTogglePlayPause: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onSkipNext: () -> Unit,
+    onOpenMusicPage: () -> Unit,
+    onGrantNotificationAccess: () -> Unit,
+    onOpenAppInfo: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val last = media.lastLocalTrack
+    val activeBrand = Color(
+        session?.sourceApp?.brandColorArgb
+            ?: last?.sourceApp?.brandColorArgb
+            ?: defaultService.brandColorArgb,
+    )
+    val currentPos = session?.interpolatedPositionMillis(nowElapsedMillis) ?: 0L
+    val progress = if (session != null && session.durationMillis > 0L) {
+        (currentPos.toFloat() / session.durationMillis.toFloat()).coerceIn(0f, 1f)
+    } else {
+        null
+    }
+
+    Surface(
+        onClick = onOpenMusicPage,
+        shape = style.cardShape,
+        color = style.cardBackground,
+        border = BorderStroke(1.dp, style.cardBorder),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // Subtle eyebrow row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .background(activeBrand, shape = style.pillShape),
+                    )
+                    Text(
+                        text = when {
+                            session != null && session.isPlaying -> "NOW PLAYING · ${session.sourceLabel.uppercase()}"
+                            session != null -> "PAUSED · ${session.sourceLabel.uppercase()}"
+                            last != null -> "LAST PLAYED · ${last.sourceLabel.uppercase()}"
+                            else -> "NOW PLAYING · ${defaultService.displayName.uppercase()}"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = style.textMuted,
+                        letterSpacing = 1.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                if (!media.hasNotificationAccess) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (onOpenAppInfo != null) {
+                            Surface(
+                                onClick = onOpenAppInfo,
+                                shape = style.controlShape,
+                                color = style.accentWarm.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, style.accentWarm.copy(alpha = 0.5f)),
+                            ) {
+                                Text(
+                                    text = "Unlock",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = style.accentWarm,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = onGrantNotificationAccess,
+                            shape = style.controlShape,
+                            color = style.accent.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, style.cardBorderActive),
+                        ) {
+                            Text(
+                                text = "Allow",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = style.accent,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Main Row: Album art + Title/Artist + Inline Prev / Play-Pause / Next
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (session != null) {
+                    AlbumArtBox(
+                        session = session,
+                        style = style,
+                        size = 44.dp,
+                        isNightDim = style.effectiveTheme == HubThemePreset.NIGHT_DIM,
+                    )
+                } else {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(style.controlShape)
+                            .background(activeBrand.copy(alpha = 0.2f)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            tint = activeBrand,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = session?.title ?: last?.title ?: "Ready to Play",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = style.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = session?.artist?.ifBlank { session.sourceLabel }
+                            ?: last?.artist?.ifBlank { last.sourceLabel }
+                            ?: "Tap to browse playlists & lyrics",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = style.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    TransportButton(
+                        icon = Icons.Rounded.SkipPrevious,
+                        description = "Previous",
+                        style = style,
+                        highlighted = false,
+                        size = 32.dp,
+                        onClick = onSkipPrevious,
+                    )
+                    TransportButton(
+                        icon = if (session?.isPlaying == true) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        description = if (session?.isPlaying == true) "Pause" else "Play",
+                        style = style,
+                        highlighted = true,
+                        size = 36.dp,
+                        onClick = onTogglePlayPause,
+                    )
+                    TransportButton(
+                        icon = Icons.Rounded.SkipNext,
+                        description = "Next",
+                        style = style,
+                        highlighted = false,
+                        size = 32.dp,
+                        onClick = onSkipNext,
+                    )
+                }
+            }
+
+            if (progress != null) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    color = style.accent,
+                    trackColor = style.cardBorder,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(style.pillShape),
+                )
             }
         }
     }

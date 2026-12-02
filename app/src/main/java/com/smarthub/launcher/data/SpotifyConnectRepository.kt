@@ -12,6 +12,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.smarthub.launcher.data.model.DefaultMusicService
+import com.smarthub.launcher.data.model.HubPlaylistItem
 import com.smarthub.launcher.data.model.SpotifyConnectDevice
 import com.smarthub.launcher.data.model.SpotifyConnectState
 import com.smarthub.launcher.data.model.SpotifyRemoteTrack
@@ -46,7 +48,7 @@ object SpotifyConnectProtocol {
     const val TOKEN_URL = "https://accounts.spotify.com/api/token"
     const val API_BASE = "https://api.spotify.com/v1"
     const val SCOPES =
-        "user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played"
+        "user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private playlist-read-collaborative"
 
     private const val PKCE_CHARSET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
 
@@ -175,6 +177,39 @@ object SpotifyConnectProtocol {
                     type = obj.optString("type").trim(),
                     isActive = obj.optBoolean("is_active", false),
                     volumePercent = if (obj.isNull("volume_percent")) null else obj.optInt("volume_percent"),
+                ),
+            )
+        }
+        return out
+    }
+
+    fun parseUserPlaylists(jsonString: String): List<HubPlaylistItem> {
+        if (jsonString.isBlank()) return emptyList()
+        val root = runCatching { JSONObject(jsonString) }.getOrNull() ?: return emptyList()
+        val items = root.optJSONArray("items") ?: return emptyList()
+        val out = mutableListOf<HubPlaylistItem>()
+        for (i in 0 until items.length()) {
+            val obj = items.optJSONObject(i) ?: continue
+            val id = obj.optString("id").trim()
+            val name = obj.optString("name").trim()
+            val uri = obj.optString("uri").trim()
+            if (id.isEmpty() || name.isEmpty() || uri.isEmpty()) continue
+            val tracksTotal = obj.optJSONObject("tracks")?.optInt("total", 0)?.coerceAtLeast(0) ?: 0
+            val ownerName = obj.optJSONObject("owner")?.optString("display_name")?.trim().orEmpty()
+            val subtitle = buildList {
+                if (tracksTotal > 0) add("$tracksTotal tracks")
+                if (ownerName.isNotEmpty()) add("By $ownerName")
+            }.joinToString(" · ").ifEmpty { "Spotify Playlist" }
+            out.add(
+                HubPlaylistItem(
+                    id = "sp_$id",
+                    name = name,
+                    subtitle = subtitle,
+                    service = DefaultMusicService.SPOTIFY,
+                    uriOrUrl = uri,
+                    artworkUrl = pickArtworkUrl(obj.optJSONArray("images")),
+                    trackCount = tracksTotal,
+                    isSyncedFromSpotify = true,
                 ),
             )
         }
@@ -455,6 +490,13 @@ class SpotifyConnectRepository(private val context: Context) {
             emptyList()
         }
 
+        val (playlistsCode, playlistsBody) = apiRequest("GET", "/me/playlists?limit=25", token)
+        val playlistsRaw = if (playlistsCode == 200) {
+            SpotifyConnectProtocol.parseUserPlaylists(playlistsBody)
+        } else {
+            _state.value.playlists
+        }
+
         if (playerCode == 401 || recentCode == 401) {
             _state.update {
                 it.copy(
@@ -476,11 +518,21 @@ class SpotifyConnectRepository(private val context: Context) {
             track.copy(artworkBitmap = bmp)
         }
 
+        val playlistsWithArt = playlistsRaw.mapIndexed { idx, pl ->
+            val bmp = if (idx < 8) {
+                pl.artworkUrl?.let { loadBitmapCached(it) }
+            } else {
+                pl.artworkUrl?.let { artworkCache[it] }
+            }
+            pl.copy(artworkBitmap = bmp)
+        }
+
         _state.update {
             it.copy(
                 isLoading = false,
                 currentOrRecentTrack = heroWithArt,
                 recentTracks = recentWithArt,
+                playlists = playlistsWithArt,
                 availableDevices = devices,
                 lastSyncedAtMillis = System.currentTimeMillis(),
                 statusMessage = when {
@@ -655,6 +707,59 @@ class SpotifyConnectRepository(private val context: Context) {
             true to "Playing \"$chosenLabel\" on ${resolved.name}"
         } else {
             false to "Spotify playback returned HTTP $playCode"
+        }
+    }
+
+    /**
+     * Starts a Spotify playlist (`spotify:playlist:...`) directly on this tablet via Spotify Connect
+     * without kicking the user out of Smart Hub's Glass Horizon UI.
+     */
+    suspend fun playPlaylistOnTablet(
+        playlistName: String,
+        playlistUri: String,
+        onWakeLocalSpotify: (String?) -> Boolean,
+    ): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val token = getValidAccessToken()
+            ?: return@withContext false to "Spotify Connect not signed in"
+
+        _state.update { it.copy(isTransferring = true, errorMessage = null) }
+
+        val devices = fetchDevicesNow(token)
+        var tabletDevice = SpotifyConnectProtocol.findTabletDevice(devices)
+        if (tabletDevice == null) {
+            val woke = withContext(Dispatchers.Main) { onWakeLocalSpotify(playlistUri) }
+            if (!woke) {
+                _state.update { it.copy(isTransferring = false) }
+                return@withContext false to "Spotify app is not installed on this tablet"
+            }
+            repeat(2) {
+                delay(1_100L)
+                tabletDevice = SpotifyConnectProtocol.findTabletDevice(fetchDevicesNow(token))
+                if (tabletDevice != null) return@repeat
+            }
+        }
+
+        val resolved = tabletDevice
+        if (resolved == null) {
+            _state.update { it.copy(isTransferring = false) }
+            return@withContext true to "Opened \"$playlistName\" in Spotify"
+        }
+
+        val payload = JSONObject().put("context_uri", playlistUri).toString()
+        val encodedId = URLEncoder.encode(resolved.id, Charsets.UTF_8.name())
+        val (playCode, _) = apiRequest("PUT", "/me/player/play?device_id=$encodedId", token, payload)
+        _state.update { it.copy(isTransferring = false) }
+
+        if (playCode in 200..299) {
+            delay(450L)
+            refreshRemoteState()
+            true to "Playing \"$playlistName\" on ${resolved.name}"
+        } else if (playCode == 403) {
+            withContext(Dispatchers.Main) { onWakeLocalSpotify(playlistUri) }
+            true to "Opened \"$playlistName\" in Spotify (Premium required for remote control)"
+        } else {
+            withContext(Dispatchers.Main) { onWakeLocalSpotify(playlistUri) }
+            false to "Opened \"$playlistName\" in Spotify"
         }
     }
 

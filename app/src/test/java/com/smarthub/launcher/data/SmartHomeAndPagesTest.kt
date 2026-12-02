@@ -20,6 +20,7 @@ class SmartHomeAndPagesTest {
         val defaults = DefaultDashboardPages.createDefaults()
         assertEquals(3, defaults.size)
         assertEquals(listOf("Home", "Music", "Smart Home"), defaults.map { it.title })
+        assertTrue(HubWidgetType.NOW_PLAYING_COMPACT in defaults[0].widgets)
         assertTrue(HubWidgetType.MUSIC_LYRICS_STAGE in defaults[1].widgets)
         assertEquals(
             listOf(HubWidgetType.NOW_PLAYING_COMPACT, HubWidgetType.SMART_HOME_TILES),

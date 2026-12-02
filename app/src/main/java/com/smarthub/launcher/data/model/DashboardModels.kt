@@ -21,13 +21,14 @@ data class DashboardPage(
 
 object DefaultDashboardPages {
     fun createDefaults(): List<DashboardPage> = listOf(
-        // Matches the clean Pure Black Smart Hub mockup: Frameless Clock + Weather + Up Next Calendar
+        // Glass Horizon Home: Lower-left Hero Clock + Right glass stack (Weather, Now Playing, Up Next Calendar)
         DashboardPage(
             id = "page_home",
             title = "Home",
             widgets = listOf(
                 HubWidgetType.CLOCK_HERO,
                 HubWidgetType.WEATHER,
+                HubWidgetType.NOW_PLAYING_COMPACT,
                 HubWidgetType.GOOGLE_CALENDAR,
             ),
         ),

@@ -3,7 +3,6 @@ package com.smarthub.launcher.data
 import androidx.compose.ui.unit.dp
 import com.smarthub.launcher.data.model.HubSettings
 import com.smarthub.launcher.data.model.HubThemePreset
-import com.smarthub.launcher.data.model.SurfaceStyle
 import com.smarthub.launcher.data.model.WeatherCondition
 import com.smarthub.launcher.ui.theme.resolveHubVisualStyle
 import org.junit.Assert.assertEquals
@@ -30,33 +29,21 @@ class WeatherAndStyleTest {
     }
 
     @Test
-    fun visualStyle_flatSquareUsesZeroCornersAndAutoNightDimTriggersBelowLux() {
-        val flatSettings = HubSettings(
-            theme = HubThemePreset.PURE_BLACK,
-            surfaceStyle = SurfaceStyle.FLAT_SQUARE,
+    fun visualStyle_usesGlassHorizonAndAutoNightDimsBelowLux() {
+        val settings = HubSettings(
             autoNightDimEnabled = true,
             nightDimLuxThreshold = 8f,
         )
 
-        val dayStyle = resolveHubVisualStyle(flatSettings, WeatherCondition.SUNNY, ambientLux = 120f)
-        assertEquals(HubThemePreset.PURE_BLACK, dayStyle.effectiveTheme)
+        val dayStyle = resolveHubVisualStyle(settings, WeatherCondition.SUNNY, ambientLux = 120f)
+        assertEquals(HubThemePreset.GLASS_HORIZON, dayStyle.effectiveTheme)
         assertFalse(dayStyle.isAutoNightDimmed)
-        assertEquals(0.dp, dayStyle.cardRadius)
-        assertEquals(0.dp, dayStyle.pillRadius)
+        assertEquals(20.dp, dayStyle.cardRadius)
+        assertEquals(50.dp, dayStyle.controlRadius)
+        assertEquals(50.dp, dayStyle.pillRadius)
 
-        val darkRoomStyle = resolveHubVisualStyle(flatSettings, WeatherCondition.SUNNY, ambientLux = 2f)
+        val darkRoomStyle = resolveHubVisualStyle(settings, WeatherCondition.SUNNY, ambientLux = 2f)
         assertEquals(HubThemePreset.NIGHT_DIM, darkRoomStyle.effectiveTheme)
         assertTrue(darkRoomStyle.isAutoNightDimmed)
-
-        val roundedSettings = flatSettings.copy(surfaceStyle = SurfaceStyle.ROUNDED_GLASS)
-        val roundedStyle = resolveHubVisualStyle(roundedSettings, WeatherCondition.SUNNY, ambientLux = 120f)
-        assertEquals(24.dp, roundedStyle.cardRadius)
-
-        val glassDefaults = HubSettings()
-        val glassStyle = resolveHubVisualStyle(glassDefaults, WeatherCondition.SUNNY, ambientLux = 120f)
-        assertEquals(HubThemePreset.GLASS_HORIZON, glassStyle.effectiveTheme)
-        assertTrue(glassStyle.isGlassHorizon)
-        assertEquals(20.dp, glassStyle.cardRadius)
-        assertEquals(50.dp, glassStyle.controlRadius)
     }
 }

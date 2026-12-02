@@ -37,6 +37,7 @@ data class SpotifyConnectState(
     val errorMessage: String? = null,
     val currentOrRecentTrack: SpotifyRemoteTrack? = null,
     val recentTracks: List<SpotifyRemoteTrack> = emptyList(),
+    val playlists: List<HubPlaylistItem> = emptyList(),
     val availableDevices: List<SpotifyConnectDevice> = emptyList(),
     val lastSyncedAtMillis: Long = 0L,
 )

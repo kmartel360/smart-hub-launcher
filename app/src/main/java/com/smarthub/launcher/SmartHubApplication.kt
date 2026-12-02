@@ -12,6 +12,7 @@ import com.smarthub.launcher.data.HubSettingsRepository
 import com.smarthub.launcher.data.LocalTasksRepository
 import com.smarthub.launcher.data.LyricsRepository
 import com.smarthub.launcher.data.MediaRepository
+import com.smarthub.launcher.data.PlaylistsRepository
 import com.smarthub.launcher.data.SmartHomeRepository
 import com.smarthub.launcher.data.SpotifyConnectRepository
 import com.smarthub.launcher.data.SystemStatusMonitor
@@ -67,6 +68,9 @@ class SmartHubApplication : Application() {
     lateinit var spotifyConnectRepository: SpotifyConnectRepository
         private set
 
+    lateinit var playlistsRepository: PlaylistsRepository
+        private set
+
     lateinit var smartHomeRepository: SmartHomeRepository
         private set
 
@@ -99,6 +103,7 @@ class SmartHubApplication : Application() {
         mediaRepository = MediaRepository(applicationContext)
         lyricsRepository = LyricsRepository()
         spotifyConnectRepository = SpotifyConnectRepository(applicationContext)
+        playlistsRepository = PlaylistsRepository(applicationContext)
         smartHomeRepository = SmartHomeRepository(applicationContext)
         dashboardPagesRepository = DashboardPagesRepository(applicationContext)
         geminiAssistantRepository = GeminiAssistantRepository(applicationContext)

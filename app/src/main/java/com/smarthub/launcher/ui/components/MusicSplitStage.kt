@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.History
@@ -44,7 +45,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,12 +63,15 @@ import androidx.compose.ui.unit.sp
 import com.smarthub.launcher.data.LrcParser
 import com.smarthub.launcher.data.WeatherMapper
 import com.smarthub.launcher.data.model.CalendarEventItem
+import com.smarthub.launcher.data.model.DefaultMusicService
+import com.smarthub.launcher.data.model.HubPlaylistItem
 import com.smarthub.launcher.data.model.HubThemePreset
 import com.smarthub.launcher.data.model.LastPlayedLocalTrack
 import com.smarthub.launcher.data.model.LyricsState
 import com.smarthub.launcher.data.model.MediaFormatting
 import com.smarthub.launcher.data.model.MediaPlaybackState
 import com.smarthub.launcher.data.model.MediaSessionInfo
+import com.smarthub.launcher.data.model.SpotifyConnectState
 import com.smarthub.launcher.data.model.SystemStatus
 import com.smarthub.launcher.data.model.WeatherSnapshot
 import com.smarthub.launcher.ui.ambient.weatherConditionIcon
@@ -108,6 +115,14 @@ fun MusicSplitStage(
     onVolumeChange: (Int) -> Unit,
     onOpenActiveApp: () -> Unit,
     onPlayRecentTrack: (LastPlayedLocalTrack) -> Unit = {},
+    defaultMusicService: DefaultMusicService = DefaultMusicService.SPOTIFY,
+    spotifyConnect: SpotifyConnectState = SpotifyConnectState(),
+    customPlaylists: List<HubPlaylistItem> = emptyList(),
+    onPlayPlaylist: (HubPlaylistItem) -> Unit = {},
+    onAddCustomPlaylist: (name: String, service: DefaultMusicService, uriOrUrl: String?) -> Unit = { _, _, _ -> },
+    onRemoveCustomPlaylist: (String) -> Unit = {},
+    onRefreshSpotify: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     onOpenMusicSources: (() -> Unit)? = null,
     onReturnToClockView: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -115,6 +130,11 @@ fun MusicSplitStage(
     val isNightDim = style.effectiveTheme == HubThemePreset.NIGHT_DIM
     val (clockText, amPmText) = status.displayTime(use24HourOverride)
     val currentPosMillis = session.interpolatedPositionMillis(nowElapsedMillis)
+    var showPlaylistsTab by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showLyrics) {
+        if (showLyrics) showPlaylistsTab = false
+    }
 
     Row(
         modifier = modifier.fillMaxSize(),
@@ -447,16 +467,32 @@ fun MusicSplitStage(
                         RightTabChip(
                             icon = Icons.AutoMirrored.Rounded.QueueMusic,
                             label = "Up Next",
-                            selected = !showLyrics,
+                            selected = !showLyrics && !showPlaylistsTab,
                             style = style,
-                            onClick = onSelectUpNext,
+                            onClick = {
+                                showPlaylistsTab = false
+                                onSelectUpNext()
+                            },
+                        )
+                        RightTabChip(
+                            icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                            label = "Playlists",
+                            selected = !showLyrics && showPlaylistsTab,
+                            style = style,
+                            onClick = {
+                                if (showLyrics) onSelectUpNext()
+                                showPlaylistsTab = true
+                            },
                         )
                         RightTabChip(
                             icon = Icons.Rounded.Lyrics,
                             label = "Lyrics",
                             selected = showLyrics,
                             style = style,
-                            onClick = onSelectLyrics,
+                            onClick = {
+                                showPlaylistsTab = false
+                                onSelectLyrics()
+                            },
                         )
                     }
 
@@ -481,33 +517,54 @@ fun MusicSplitStage(
                 HorizontalDivider(color = style.cardBorder)
                 Spacer(modifier = Modifier.height(14.dp))
 
-                if (showLyrics) {
-                    LyricsPanelContent(
-                        lyricsState = lyricsState,
-                        currentPositionMillis = currentPosMillis,
-                        canSeek = session.canSeek,
-                        style = style,
-                        onSeekTo = onSeekTo,
-                        onRetry = onRetryLyrics,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                    )
-                } else {
-                    UpNextPanelContent(
-                        session = session,
-                        recentTracks = media.recentLocalTracks,
-                        weather = weather,
-                        useFahrenheit = useFahrenheit,
-                        calendarEvents = calendarEvents,
-                        style = style,
-                        onSkipToQueueItem = onSkipToQueueItem,
-                        onPlayRecentTrack = onPlayRecentTrack,
-                        onOpenActiveApp = onOpenActiveApp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                    )
+                when {
+                    showLyrics -> {
+                        LyricsPanelContent(
+                            lyricsState = lyricsState,
+                            currentPositionMillis = currentPosMillis,
+                            canSeek = session.canSeek,
+                            style = style,
+                            onSeekTo = onSeekTo,
+                            onRetry = onRetryLyrics,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                        )
+                    }
+
+                    showPlaylistsTab -> {
+                        PlaylistsBrowserPanel(
+                            defaultService = defaultMusicService,
+                            spotifyConnect = spotifyConnect,
+                            customPlaylists = customPlaylists,
+                            style = style,
+                            onPlayPlaylist = onPlayPlaylist,
+                            onAddCustomPlaylist = onAddCustomPlaylist,
+                            onRemoveCustomPlaylist = onRemoveCustomPlaylist,
+                            onRefreshSpotify = onRefreshSpotify,
+                            onOpenSettings = onOpenSettings,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                        )
+                    }
+
+                    else -> {
+                        UpNextPanelContent(
+                            session = session,
+                            recentTracks = media.recentLocalTracks,
+                            weather = weather,
+                            useFahrenheit = useFahrenheit,
+                            calendarEvents = calendarEvents,
+                            style = style,
+                            onSkipToQueueItem = onSkipToQueueItem,
+                            onPlayRecentTrack = onPlayRecentTrack,
+                            onOpenActiveApp = onOpenActiveApp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                        )
+                    }
                 }
             }
         }

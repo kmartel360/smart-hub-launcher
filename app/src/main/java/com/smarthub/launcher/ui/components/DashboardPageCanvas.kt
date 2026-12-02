@@ -1,5 +1,9 @@
 package com.smarthub.launcher.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,6 +49,7 @@ import com.smarthub.launcher.data.WeatherMapper
 import com.smarthub.launcher.data.model.ActiveTimerItem
 import com.smarthub.launcher.data.model.DashboardPage
 import com.smarthub.launcher.data.model.DefaultMusicService
+import com.smarthub.launcher.data.model.HubPlaylistItem
 import com.smarthub.launcher.data.model.HubWidgetType
 import com.smarthub.launcher.data.model.LastPlayedLocalTrack
 import com.smarthub.launcher.data.model.SmartHomeDevice
@@ -103,6 +108,10 @@ data class DashboardActions(
     val onDismissGeminiInline: () -> Unit = {},
     val onOpenMusicSources: () -> Unit = {},
     val onReturnToActiveMusicSession: () -> Unit = {},
+    val onRefreshMediaSessions: () -> Unit = {},
+    val onPlayPlaylist: (HubPlaylistItem) -> Unit = {},
+    val onAddCustomPlaylist: (name: String, service: DefaultMusicService, uriOrUrl: String?) -> Unit = { _, _, _ -> },
+    val onRemoveCustomPlaylist: (String) -> Unit = {},
 )
 
 /**
@@ -159,6 +168,14 @@ fun DashboardPageCanvas(
                 onVolumeChange = actions.onMediaVolumeChange,
                 onOpenActiveApp = actions.onOpenActiveMediaApp,
                 onPlayRecentTrack = actions.onPlayRecentTrack,
+                defaultMusicService = glance.settings.defaultMusicService,
+                spotifyConnect = glance.spotifyConnect,
+                customPlaylists = glance.customPlaylists,
+                onPlayPlaylist = actions.onPlayPlaylist,
+                onAddCustomPlaylist = actions.onAddCustomPlaylist,
+                onRemoveCustomPlaylist = actions.onRemoveCustomPlaylist,
+                onRefreshSpotify = actions.onRefreshSpotifyConnect,
+                onOpenSettings = actions.onOpenHubSettings,
                 onOpenMusicSources = actions.onOpenMusicSources,
                 onReturnToClockView = actions.onReturnHomePage,
                 modifier = modifier.fillMaxSize(),
@@ -168,12 +185,20 @@ fun DashboardPageCanvas(
                 defaultService = glance.settings.defaultMusicService,
                 media = glance.media,
                 spotifyConnect = glance.spotifyConnect,
+                customPlaylists = glance.customPlaylists,
                 style = style,
                 onSelectDefaultService = actions.onSelectDefaultMusicService,
                 onContinueSpotifyOnTablet = actions.onContinueSpotifyOnTablet,
                 onRefreshSpotify = actions.onRefreshSpotifyConnect,
-                onResumeDefaultMusic = actions.onResumeDefaultMusic,
+                onRefreshSessions = actions.onRefreshMediaSessions,
+                onTogglePlayPause = actions.onToggleMediaPlayPause,
+                onSkipPrevious = actions.onSkipMediaPrevious,
+                onSkipNext = actions.onSkipMediaNext,
                 onPlayQuickQuery = actions.onPlayQuickMusicQuery,
+                onPlayRecentTrack = actions.onPlayRecentTrack,
+                onPlayPlaylist = actions.onPlayPlaylist,
+                onAddCustomPlaylist = actions.onAddCustomPlaylist,
+                onRemoveCustomPlaylist = actions.onRemoveCustomPlaylist,
                 onLaunchSpotify = actions.onLaunchSpotify,
                 onLaunchYouTubeMusic = actions.onLaunchYouTubeMusic,
                 onOpenSettings = actions.onOpenHubSettings,
@@ -296,27 +321,27 @@ fun DashboardPageCanvas(
             horizontalArrangement = Arrangement.spacedBy(28.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Left Pane (54%): In Glass Horizon, anchor cleanly to the lower-left Pixel-Hub / StandBy position;
-            // on Pure Black / other themes, keep centered horizontally & vertically in the left half.
+            // Left Pane (54%): Glass Horizon lower-left Pixel-Hub / StandBy hero clock
             FramelessHeroClock(
                 status = status,
                 glance = glance,
                 style = style,
-                centered = !style.isGlassHorizon,
+                centered = false,
                 soloFullscreen = false,
-                bottomAnchored = style.isGlassHorizon,
+                bottomAnchored = true,
                 modifier = Modifier
                     .weight(0.54f)
                     .fillMaxHeight()
-                    .padding(start = if (style.isGlassHorizon) 12.dp else 0.dp, bottom = if (style.isGlassHorizon) 20.dp else 0.dp),
+                    .padding(start = 12.dp, bottom = 20.dp),
             )
 
-            // Right Pane (46%): Clean, consistent, framed scrollable card stack
+            // Right Pane (46%): Clean, consistent, framed Glass Horizon card stack
+            // Morphs smoothly into the integrated Gemini dashboard pane when talking/asking!
             val orderedCompanions = companions.sortedBy { widget ->
                 when (widget) {
                     HubWidgetType.WEATHER -> 0
-                    HubWidgetType.GOOGLE_CALENDAR -> 1
-                    HubWidgetType.NOW_PLAYING_COMPACT -> 2
+                    HubWidgetType.NOW_PLAYING_COMPACT -> 1
+                    HubWidgetType.GOOGLE_CALENDAR -> 2
                     HubWidgetType.TASKS_TIMERS -> 3
                     else -> 4
                 }
@@ -327,39 +352,45 @@ fun DashboardPageCanvas(
                     .fillMaxHeight(),
                 contentAlignment = Alignment.Center,
             ) {
-                if (showInlineGeminiInPane) {
-                    InlineGeminiAnswerCard(
-                        gemini = glance.gemini,
-                        isPinned = isGeminiPinned,
-                        style = style,
-                        onStopSpeaking = actions.onStopGeminiSpeaking,
-                        onTogglePin = actions.onToggleGeminiPin,
-                        onExpandFullCanvas = actions.onExpandGeminiFullCanvas,
-                        onOpenSettingsForApiKey = actions.onOpenHubSettings,
-                        onDismiss = actions.onDismissGeminiInline,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 460.dp),
-                    )
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 460.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
-                    ) {
-                        orderedCompanions.forEach { widgetType ->
-                            RenderSingleWidget(
-                                type = widgetType,
-                                status = status,
-                                glance = glance,
-                                showMusicLyrics = showMusicLyrics,
-                                compact = orderedCompanions.size >= 2,
-                                style = style,
-                                actions = actions,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                AnimatedContent(
+                    targetState = showInlineGeminiInPane,
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "home_right_pane_gemini_transition",
+                ) { showingGemini ->
+                    if (showingGemini) {
+                        InlineGeminiAnswerCard(
+                            gemini = glance.gemini,
+                            isPinned = isGeminiPinned,
+                            style = style,
+                            onStopSpeaking = actions.onStopGeminiSpeaking,
+                            onTogglePin = actions.onToggleGeminiPin,
+                            onExpandFullCanvas = actions.onExpandGeminiFullCanvas,
+                            onOpenSettingsForApiKey = actions.onOpenHubSettings,
+                            onDismiss = actions.onDismissGeminiInline,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 460.dp),
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 460.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                        ) {
+                            orderedCompanions.forEach { widgetType ->
+                                RenderSingleWidget(
+                                    type = widgetType,
+                                    status = status,
+                                    glance = glance,
+                                    showMusicLyrics = showMusicLyrics,
+                                    compact = orderedCompanions.size >= 2,
+                                    style = style,
+                                    actions = actions,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
                     }
                 }
@@ -588,14 +619,13 @@ private fun RenderSingleWidget(
             onSeekTo = actions.onSeekMediaTo,
             onSwitchSession = actions.onSwitchMediaSession,
             onVolumeChange = actions.onMediaVolumeChange,
-            onOpenActiveApp = {
-                if (glance.media.activeSession != null) actions.onOpenMusicPage()
-                else actions.onOpenActiveMediaApp()
-            },
+            onOpenActiveApp = actions.onOpenMusicPage,
             onLaunchSpotify = actions.onLaunchSpotify,
             onLaunchYouTubeMusic = actions.onLaunchYouTubeMusic,
             onGrantNotificationAccess = actions.onGrantNotificationAccess,
             onOpenAppInfo = actions.onOpenOwnAppInfo,
+            defaultService = glance.settings.defaultMusicService,
+            compactHomeMode = compact,
             modifier = modifier,
         )
 
@@ -627,6 +657,14 @@ private fun RenderSingleWidget(
                     onVolumeChange = actions.onMediaVolumeChange,
                     onOpenActiveApp = actions.onOpenActiveMediaApp,
                     onPlayRecentTrack = actions.onPlayRecentTrack,
+                    defaultMusicService = glance.settings.defaultMusicService,
+                    spotifyConnect = glance.spotifyConnect,
+                    customPlaylists = glance.customPlaylists,
+                    onPlayPlaylist = actions.onPlayPlaylist,
+                    onAddCustomPlaylist = actions.onAddCustomPlaylist,
+                    onRemoveCustomPlaylist = actions.onRemoveCustomPlaylist,
+                    onRefreshSpotify = actions.onRefreshSpotifyConnect,
+                    onOpenSettings = actions.onOpenHubSettings,
                     modifier = modifier,
                 )
             } else {
@@ -640,11 +678,12 @@ private fun RenderSingleWidget(
                     onSeekTo = actions.onSeekMediaTo,
                     onSwitchSession = actions.onSwitchMediaSession,
                     onVolumeChange = actions.onMediaVolumeChange,
-                    onOpenActiveApp = actions.onOpenActiveMediaApp,
+                    onOpenActiveApp = actions.onOpenMusicPage,
                     onLaunchSpotify = actions.onLaunchSpotify,
                     onLaunchYouTubeMusic = actions.onLaunchYouTubeMusic,
                     onGrantNotificationAccess = actions.onGrantNotificationAccess,
                     onOpenAppInfo = actions.onOpenOwnAppInfo,
+                    defaultService = glance.settings.defaultMusicService,
                     modifier = modifier,
                 )
             }
@@ -711,7 +750,7 @@ private fun WeatherWidgetCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = if (compact) 18.dp else 24.dp),
+                    .padding(horizontal = 20.dp, vertical = if (compact) 14.dp else 22.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -726,8 +765,8 @@ private fun WeatherWidgetCard(
                             Text(
                                 text = tempStr,
                                 style = MaterialTheme.typography.displayMedium.copy(
-                                    fontSize = if (compact) 46.sp else 54.sp,
-                                    lineHeight = if (compact) 48.sp else 56.sp,
+                                    fontSize = if (compact) 42.sp else 54.sp,
+                                    lineHeight = if (compact) 44.sp else 56.sp,
                                     fontWeight = FontWeight.Light,
                                 ),
                                 color = style.textPrimary,
@@ -736,10 +775,10 @@ private fun WeatherWidgetCard(
                                 text = w.description,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = style.textPrimary,
-                                modifier = Modifier.padding(bottom = 6.dp),
+                                modifier = Modifier.padding(bottom = 5.dp),
                             )
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(3.dp))
                         Text(
                             text = "${w.locationName}  ·  H: $hiStr  L: $loStr",
                             style = MaterialTheme.typography.bodyMedium,
@@ -748,13 +787,13 @@ private fun WeatherWidgetCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Icon(icon, null, tint = tint, modifier = Modifier.size(if (compact) 46.dp else 56.dp))
+                    Icon(icon, null, tint = tint, modifier = Modifier.size(if (compact) 42.dp else 56.dp))
                 }
 
                 if (w.hourly.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(if (compact) 10.dp else 14.dp))
                     HorizontalDivider(color = style.cardBorder)
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(if (compact) 8.dp else 12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceAround,
@@ -762,7 +801,7 @@ private fun WeatherWidgetCard(
                         w.hourly.take(3).forEach { hr ->
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(hr.label, style = MaterialTheme.typography.labelMedium, color = style.textMuted)
-                                Spacer(modifier = Modifier.height(3.dp))
+                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = WeatherMapper.formatTemperature(hr.tempF, useF),
                                     style = MaterialTheme.typography.titleMedium,
@@ -796,8 +835,8 @@ private fun CalendarWidgetCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

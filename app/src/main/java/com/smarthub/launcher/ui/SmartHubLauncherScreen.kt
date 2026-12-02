@@ -8,8 +8,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -23,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -188,7 +189,7 @@ fun SmartHubLauncherScreen(
 
     val geminiState = state.glance.gemini
     val hasInlineGeminiContent = state.geminiDisplayMode == GeminiDisplayMode.INLINE &&
-        (geminiState.isThinking || geminiState.isSpeaking || !geminiState.errorMessage.isNullOrBlank() || geminiState.messages.isNotEmpty())
+        (geminiState.isListening || geminiState.isThinking || geminiState.isSpeaking || !geminiState.errorMessage.isNullOrBlank() || geminiState.messages.isNotEmpty())
     val currentPageSupportsPaneGemini = !state.isAmbientModeOpen &&
         currentPageObj != null &&
         HubWidgetType.CLOCK_HERO in currentPageObj.widgets &&
@@ -305,6 +306,10 @@ fun SmartHubLauncherScreen(
             onDismissGeminiInline = viewModel::closeGeminiOverlay,
             onOpenMusicSources = viewModel::openMusicSources,
             onReturnToActiveMusicSession = viewModel::returnToActiveMusicSession,
+            onRefreshMediaSessions = viewModel::refreshMediaSessions,
+            onPlayPlaylist = viewModel::playPlaylist,
+            onAddCustomPlaylist = viewModel::addCustomPlaylist,
+            onRemoveCustomPlaylist = viewModel::removeCustomPlaylist,
         )
     }
 
@@ -421,6 +426,38 @@ fun SmartHubLauncherScreen(
                 )
             }
 
+            // Integrated Glass Horizon Gemini panel inside the dashboard Column on Music / Smart Home pages
+            // (On Home, Gemini morphs natively inside the right frosted-glass column — zero floating popup box!)
+            AnimatedVisibility(
+                visible = hasInlineGeminiContent &&
+                    !currentPageSupportsPaneGemini &&
+                    !state.isAmbientModeOpen &&
+                    !state.isSettingsOpen &&
+                    !state.isDrawerOpen,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    InlineGeminiAnswerCard(
+                        gemini = state.glance.gemini,
+                        isPinned = state.isGeminiPinned,
+                        style = homeStyle,
+                        compactStrip = true,
+                        onStopSpeaking = viewModel::stopGeminiSpeaking,
+                        onTogglePin = viewModel::toggleGeminiPinned,
+                        onExpandFullCanvas = viewModel::expandGeminiFullCanvas,
+                        onOpenSettingsForApiKey = {
+                            viewModel.closeGeminiOverlay()
+                            viewModel.openSettings()
+                        },
+                        onDismiss = viewModel::closeGeminiOverlay,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(14.dp))
 
             PersistentGeminiBottomBar(
@@ -494,8 +531,6 @@ fun SmartHubLauncherScreen(
                 cityQuery = state.citySearchQuery,
                 cityResults = state.citySearchResults,
                 isSearchingCities = state.isSearchingCities,
-                onSetTheme = viewModel::setTheme,
-                onSetSurfaceStyle = viewModel::setSurfaceStyle,
                 onSetShowWeather = viewModel::setShowWeather,
                 onSetShowCalendar = viewModel::setShowCalendar,
                 onSetShowTasks = viewModel::setShowTasks,
@@ -586,38 +621,6 @@ fun SmartHubLauncherScreen(
                 onLongPressApp = viewModel::selectAppForActions,
                 onOpenMoreApps = viewModel::openDrawer,
                 onOpenPicker = viewModel::openQuickAppsPicker,
-            )
-        }
-
-        // Bottom-anchored Inline Gemini Answer Card on Music / Smart Home / Ambient pages
-        // (On the Home clock page, the answer renders natively right beside your centered clock!)
-        AnimatedVisibility(
-            visible = hasInlineGeminiContent &&
-                !currentPageSupportsPaneGemini &&
-                !state.isSettingsOpen &&
-                !state.isDrawerOpen,
-            enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
-            exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(start = 144.dp, end = 24.dp, bottom = 74.dp),
-        ) {
-            InlineGeminiAnswerCard(
-                gemini = state.glance.gemini,
-                isPinned = state.isGeminiPinned,
-                style = activeCornerStyle,
-                onStopSpeaking = viewModel::stopGeminiSpeaking,
-                onTogglePin = viewModel::toggleGeminiPinned,
-                onExpandFullCanvas = viewModel::expandGeminiFullCanvas,
-                onOpenSettingsForApiKey = {
-                    viewModel.closeGeminiOverlay()
-                    viewModel.openSettings()
-                },
-                onDismiss = viewModel::closeGeminiOverlay,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 560.dp),
             )
         }
 
