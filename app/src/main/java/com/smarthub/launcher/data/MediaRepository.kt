@@ -434,6 +434,28 @@ class MediaRepository(private val context: Context) {
     }
 
     /**
+     * Opens a specific YouTube Music song inside its playlist (`https://music.youtube.com/watch?v=...&list=...`).
+     */
+    fun openYouTubeMusicTrack(watchUrl: String, fallbackTitle: String): Boolean {
+        if (watchUrl.isNotBlank()) {
+            val targeted = Intent(Intent.ACTION_VIEW, Uri.parse(watchUrl)).apply {
+                setPackage(MediaSourceApp.YOUTUBE_MUSIC.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { context.startActivity(targeted); true }.getOrDefault(false)) {
+                return true
+            }
+            val generic = Intent(Intent.ACTION_VIEW, Uri.parse(watchUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { context.startActivity(generic); true }.getOrDefault(false)) {
+                return true
+            }
+        }
+        return playFromSearch(fallbackTitle, MediaSourceApp.YOUTUBE_MUSIC.packageName)
+    }
+
+    /**
      * Triggers "Play <query>" directly on Spotify or YouTube Music via Android's standard
      * media search intent — also ready for Gemini Live voice tool calling.
      */

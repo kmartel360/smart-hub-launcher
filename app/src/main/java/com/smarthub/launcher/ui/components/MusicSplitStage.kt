@@ -64,6 +64,7 @@ import com.smarthub.launcher.data.LrcParser
 import com.smarthub.launcher.data.WeatherMapper
 import com.smarthub.launcher.data.model.CalendarEventItem
 import com.smarthub.launcher.data.model.DefaultMusicService
+import com.smarthub.launcher.data.model.GoogleAccountState
 import com.smarthub.launcher.data.model.HubPlaylistItem
 import com.smarthub.launcher.data.model.HubThemePreset
 import com.smarthub.launcher.data.model.LastPlayedLocalTrack
@@ -74,6 +75,7 @@ import com.smarthub.launcher.data.model.MediaSessionInfo
 import com.smarthub.launcher.data.model.SpotifyConnectState
 import com.smarthub.launcher.data.model.SystemStatus
 import com.smarthub.launcher.data.model.WeatherSnapshot
+import com.smarthub.launcher.data.model.YouTubePlaylistTrack
 import com.smarthub.launcher.ui.ambient.weatherConditionIcon
 import com.smarthub.launcher.ui.ambient.weatherConditionTint
 import com.smarthub.launcher.ui.theme.HubVisualStyle
@@ -117,10 +119,15 @@ fun MusicSplitStage(
     onPlayRecentTrack: (LastPlayedLocalTrack) -> Unit = {},
     defaultMusicService: DefaultMusicService = DefaultMusicService.SPOTIFY,
     spotifyConnect: SpotifyConnectState = SpotifyConnectState(),
+    googleAccount: GoogleAccountState = GoogleAccountState(),
     customPlaylists: List<HubPlaylistItem> = emptyList(),
     onPlayPlaylist: (HubPlaylistItem) -> Unit = {},
+    onPlayYouTubeTrack: (YouTubePlaylistTrack) -> Unit = {},
+    onLoadYouTubePlaylistTracks: (String) -> Unit = {},
     onAddCustomPlaylist: (name: String, service: DefaultMusicService, uriOrUrl: String?) -> Unit = { _, _, _ -> },
     onRemoveCustomPlaylist: (String) -> Unit = {},
+    onConnectGoogleAccount: () -> Unit = {},
+    onSyncGoogleAccount: () -> Unit = {},
     onRefreshSpotify: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenMusicSources: (() -> Unit)? = null,
@@ -536,11 +543,16 @@ fun MusicSplitStage(
                         PlaylistsBrowserPanel(
                             defaultService = defaultMusicService,
                             spotifyConnect = spotifyConnect,
+                            googleAccount = googleAccount,
                             customPlaylists = customPlaylists,
                             style = style,
                             onPlayPlaylist = onPlayPlaylist,
+                            onPlayYouTubeTrack = onPlayYouTubeTrack,
+                            onLoadYouTubePlaylistTracks = onLoadYouTubePlaylistTracks,
                             onAddCustomPlaylist = onAddCustomPlaylist,
                             onRemoveCustomPlaylist = onRemoveCustomPlaylist,
+                            onConnectGoogleAccount = onConnectGoogleAccount,
+                            onSyncGoogleAccount = onSyncGoogleAccount,
                             onRefreshSpotify = onRefreshSpotify,
                             onOpenSettings = onOpenSettings,
                             modifier = Modifier

@@ -24,6 +24,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 private val Context.geminiPrefsStore: DataStore<Preferences> by preferencesDataStore(name = "smart_hub_gemini")
@@ -94,11 +96,35 @@ object GeminiProtocol {
         arr.put(
             functionDef(
                 name = "add_task",
-                description = "Add a reminder or task to the Smart Hub task list.",
+                description = "Add a reminder or task to the user's Google Tasks / Smart Hub task list.",
                 properties = mapOf(
                     "title" to ("string" to "Reminder text"),
                 ),
                 required = listOf("title"),
+            ),
+        )
+        arr.put(
+            functionDef(
+                name = "create_calendar_event",
+                description = "Create a new event on the user's Google Calendar using ISO-8601 date-time with timezone offset based on the current local time.",
+                properties = mapOf(
+                    "title" to ("string" to "Event title, e.g. 'Dentist Appointment'"),
+                    "start_iso" to ("string" to "ISO-8601 start date-time with offset, e.g. '2026-12-03T14:00:00-05:00'"),
+                    "duration_minutes" to ("integer" to "Optional duration in minutes (default 60)"),
+                    "description" to ("string" to "Optional notes or location"),
+                ),
+                required = listOf("title", "start_iso"),
+            ),
+        )
+        arr.put(
+            functionDef(
+                name = "check_emails",
+                description = "Check recent unread or important emails from the user's Gmail inbox and summarize them concisely.",
+                properties = mapOf(
+                    "query" to ("string" to "Optional Gmail search query, default 'is:unread in:inbox'"),
+                    "max_results" to ("integer" to "How many emails to inspect (1 to 8, default 5)"),
+                ),
+                required = emptyList(),
             ),
         )
         arr.put(
@@ -357,11 +383,13 @@ class GeminiAssistantRepository(private val context: Context) {
         toolExecutor: SmartHubToolExecutor,
     ): GeminiMessage {
         val toolsArray = GeminiProtocol.buildToolsJson(enableGoogleSearch)
+        val nowLocalIso = ZonedDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
         val systemPrompt = "You are the Smart Hub voice assistant on a Lenovo Tab Plus smart display. " +
+            "Current local date and time: $nowLocalIso. " +
             "Give clear, helpful, concise answers ideal for both quick reading on a tablet screen and being read aloud. " +
             "For simple factual or kitchen conversion questions (e.g. teaspoons in a cup), state the direct answer immediately in 1-2 short sentences. " +
             "For news, weather outside the local city, sports, or current events, use Google Search grounding and summarize top points cleanly. " +
-            "Use the provided tools whenever the user asks to play music, control playback/volume, set timers, toggle smart home devices, add reminders, check their schedule/hub status, or open apps."
+            "Use the provided tools whenever the user asks to play music, control playback/volume, set timers, toggle smart home devices, add tasks/reminders, create Google Calendar events, check Gmail inbox/unread emails, check their schedule/hub status, or open apps."
 
         var currentInput: Any = initialPrompt
         var currentPrevId: String? = previousInteractionId

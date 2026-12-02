@@ -8,6 +8,7 @@ import com.smarthub.launcher.data.CalendarRepository
 import com.smarthub.launcher.data.DashboardPagesRepository
 import com.smarthub.launcher.data.DockPreferencesRepository
 import com.smarthub.launcher.data.GeminiAssistantRepository
+import com.smarthub.launcher.data.GoogleAccountRepository
 import com.smarthub.launcher.data.HubSettingsRepository
 import com.smarthub.launcher.data.LocalTasksRepository
 import com.smarthub.launcher.data.LyricsRepository
@@ -68,6 +69,9 @@ class SmartHubApplication : Application() {
     lateinit var spotifyConnectRepository: SpotifyConnectRepository
         private set
 
+    lateinit var googleAccountRepository: GoogleAccountRepository
+        private set
+
     lateinit var playlistsRepository: PlaylistsRepository
         private set
 
@@ -103,6 +107,7 @@ class SmartHubApplication : Application() {
         mediaRepository = MediaRepository(applicationContext)
         lyricsRepository = LyricsRepository()
         spotifyConnectRepository = SpotifyConnectRepository(applicationContext)
+        googleAccountRepository = GoogleAccountRepository(applicationContext)
         playlistsRepository = PlaylistsRepository(applicationContext)
         smartHomeRepository = SmartHomeRepository(applicationContext)
         dashboardPagesRepository = DashboardPagesRepository(applicationContext)
@@ -115,6 +120,7 @@ class SmartHubApplication : Application() {
 
         applicationScope.launch { smartHomeRepository.initializeAndRefresh() }
         applicationScope.launch { spotifyConnectRepository.initializeAndRefresh() }
+        applicationScope.launch { googleAccountRepository.initializeAndSyncIfConnected() }
         applicationScope.launch { geminiAssistantRepository.initialize() }
         applicationScope.launch { appUpdateRepository.initialize() }
         applicationScope.launch { wakeWordEngine.initialize() }
@@ -135,11 +141,14 @@ class SmartHubApplication : Application() {
             }
         }
 
-        // Periodic Google Calendar & system alarm refresh (every 5 minutes)
+        // Periodic Google Calendar, Google Account Hub & system alarm refresh (every 5 minutes)
         applicationScope.launch {
             while (isActive) {
                 calendarRepository.refreshUpcomingEvents()
                 timerAlarmRepository.refreshNextAlarm()
+                if (googleAccountRepository.state.value.isConnected) {
+                    googleAccountRepository.syncAll()
+                }
                 delay(5L * 60L * 1000L)
             }
         }

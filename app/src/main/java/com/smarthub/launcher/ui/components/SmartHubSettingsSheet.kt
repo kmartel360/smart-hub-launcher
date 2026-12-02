@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smarthub.launcher.data.AppUpdateProtocol
+import com.smarthub.launcher.data.GoogleAccountProtocol
 import com.smarthub.launcher.data.SpotifyConnectProtocol
 import com.smarthub.launcher.data.model.CitySearchResult
 import com.smarthub.launcher.data.model.DefaultMusicService
@@ -92,6 +93,9 @@ fun SmartHubSettingsSheet(
     onBeginSpotifySignIn: (String) -> Unit,
     onRefreshSpotifyConnect: () -> Unit,
     onDisconnectSpotify: () -> Unit,
+    onConnectGoogleAccount: () -> Unit,
+    onSyncGoogleAccount: () -> Unit,
+    onDisconnectGoogleAccount: () -> Unit,
     onSetDefaultHomeClick: () -> Unit,
     onOpenDreamSettings: () -> Unit,
     onSetSmartHomeProvider: (SmartHomeProvider) -> Unit,
@@ -480,6 +484,115 @@ fun SmartHubSettingsSheet(
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    SettingsSectionCard(title = "GOOGLE ACCOUNT HUB (YT MUSIC · TASKS · CALENDAR · GMAIL)", style = style) {
+                        val google = glance.googleAccount
+                        val uriHandler = LocalUriHandler.current
+                        Text(
+                            text = if (google.isConnected) {
+                                val who = google.accountLabel.ifBlank { "Google Account" }
+                                "Connected ($who) · ${google.statusMessage ?: "Synced"}"
+                            } else {
+                                "1-tap tablet sign-in unlocks created YouTube Music playlists & tracks, two-way Google Tasks sync, voice Calendar event creation, and Gmail unread briefings."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (google.isConnected) style.accent else style.textSecondary,
+                        )
+                        if (!google.errorMessage.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = google.errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = style.accentWarm,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (google.isConnected) {
+                                Surface(
+                                    onClick = onSyncGoogleAccount,
+                                    shape = style.controlShape,
+                                    color = style.accent.copy(alpha = 0.18f),
+                                    border = BorderStroke(1.dp, style.cardBorderActive),
+                                ) {
+                                    Text(
+                                        text = if (google.isSyncing) "Syncing..." else "Sync Now",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = style.accent,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                    )
+                                }
+                                Surface(
+                                    onClick = onConnectGoogleAccount,
+                                    shape = style.controlShape,
+                                    color = style.chipBackground,
+                                    border = BorderStroke(1.dp, style.cardBorder),
+                                ) {
+                                    Text(
+                                        text = "Reconnect",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = style.textSecondary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    )
+                                }
+                                Surface(
+                                    onClick = onDisconnectGoogleAccount,
+                                    shape = style.controlShape,
+                                    color = style.chipBackground,
+                                    border = BorderStroke(1.dp, style.cardBorder),
+                                ) {
+                                    Text(
+                                        text = "Disconnect",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = style.textMuted,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    )
+                                }
+                            } else {
+                                Surface(
+                                    onClick = onConnectGoogleAccount,
+                                    shape = style.controlShape,
+                                    color = style.accent,
+                                ) {
+                                    Text(
+                                        text = if (google.isAuthorizing) "Connecting..." else "Connect Google Account",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Color.Black,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                    )
+                                }
+                                Surface(
+                                    onClick = {
+                                        runCatching { uriHandler.openUri("https://console.cloud.google.com/apis/credentials") }
+                                    },
+                                    shape = style.controlShape,
+                                    color = style.chipBackground,
+                                    border = BorderStroke(1.dp, style.cardBorder),
+                                ) {
+                                    Text(
+                                        text = "Google Cloud Console",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = style.textSecondary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    )
+                                }
+                            }
+                        }
+                        if (!google.isConnected) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "One-time Google Cloud setup (free, personal Testing mode):\n" +
+                                    "1) Enable YouTube Data API v3, Google Tasks API, Google Calendar API & Gmail API.\n" +
+                                    "2) OAuth consent screen -> External -> add your Gmail as a Test User.\n" +
+                                    "3) Create Android OAuth Client ID -> Package: ${GoogleAccountProtocol.APP_PACKAGE_NAME} · SHA-1: ${GoogleAccountProtocol.DEBUG_SHA1_FINGERPRINT}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = style.textMuted,
+                            )
                         }
                     }
 

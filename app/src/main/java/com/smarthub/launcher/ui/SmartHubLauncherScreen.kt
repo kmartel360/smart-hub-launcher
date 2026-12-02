@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -89,6 +90,18 @@ fun SmartHubLauncherScreen(
         contract = ActivityResultContracts.StartActivityForResult(),
     ) {
         viewModel.onResumed()
+    }
+
+    val googleAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        viewModel.handleGoogleAuthResult(result.data)
+    }
+
+    val triggerConnectGoogleAccount: () -> Unit = {
+        viewModel.beginConnectGoogleAccount { intentSender ->
+            googleAuthLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+        }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -308,6 +321,10 @@ fun SmartHubLauncherScreen(
             onReturnToActiveMusicSession = viewModel::returnToActiveMusicSession,
             onRefreshMediaSessions = viewModel::refreshMediaSessions,
             onPlayPlaylist = viewModel::playPlaylist,
+            onPlayYouTubeTrack = viewModel::playYouTubeTrack,
+            onLoadYouTubePlaylistTracks = viewModel::loadYouTubePlaylistTracks,
+            onConnectGoogleAccount = triggerConnectGoogleAccount,
+            onSyncGoogleAccount = viewModel::syncGoogleAccount,
             onAddCustomPlaylist = viewModel::addCustomPlaylist,
             onRemoveCustomPlaylist = viewModel::removeCustomPlaylist,
         )
@@ -558,6 +575,9 @@ fun SmartHubLauncherScreen(
                 onBeginSpotifySignIn = viewModel::beginSpotifySignIn,
                 onRefreshSpotifyConnect = viewModel::refreshSpotifyConnect,
                 onDisconnectSpotify = viewModel::disconnectSpotify,
+                onConnectGoogleAccount = triggerConnectGoogleAccount,
+                onSyncGoogleAccount = viewModel::syncGoogleAccount,
+                onDisconnectGoogleAccount = viewModel::disconnectGoogleAccount,
                 onSetDefaultHomeClick = {
                     homeRoleLauncher.launch(viewModel.createRequestHomeRoleIntent())
                 },

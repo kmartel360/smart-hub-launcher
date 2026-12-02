@@ -1,6 +1,7 @@
 package com.smarthub.launcher.ui
 
 import android.content.Intent
+import android.content.IntentSender
 import android.net.Uri
 import android.provider.Settings
 import androidx.lifecycle.ViewModel
@@ -14,6 +15,8 @@ import com.smarthub.launcher.data.DashboardPagesRepository
 import com.smarthub.launcher.data.DockPreferencesRepository
 import com.smarthub.launcher.data.GeminiAssistantRepository
 import com.smarthub.launcher.data.GeminiProtocol
+import com.smarthub.launcher.data.GoogleAccountRepository
+import com.smarthub.launcher.data.GoogleAuthBeginResult
 import com.smarthub.launcher.data.HubSettingsRepository
 import com.smarthub.launcher.data.LauncherLogic
 import com.smarthub.launcher.data.LocalVoiceCommand
@@ -39,6 +42,7 @@ import com.smarthub.launcher.data.model.DefaultDashboardPages
 import com.smarthub.launcher.data.model.DefaultMusicService
 import com.smarthub.launcher.data.model.GeminiModelOption
 import com.smarthub.launcher.data.model.GeminiUiState
+import com.smarthub.launcher.data.model.GoogleAccountState
 import com.smarthub.launcher.data.model.HubPlaylistItem
 import com.smarthub.launcher.data.model.HubSettings
 import com.smarthub.launcher.data.model.HubTaskItem
@@ -56,6 +60,7 @@ import com.smarthub.launcher.data.model.SpotifyRemoteTrack
 import com.smarthub.launcher.data.model.SystemStatus
 import com.smarthub.launcher.data.model.WakeWordState
 import com.smarthub.launcher.data.model.WeatherSnapshot
+import com.smarthub.launcher.data.model.YouTubePlaylistTrack
 import com.smarthub.launcher.voice.SmartHubVoiceEngine
 import com.smarthub.launcher.voice.WakeWordEngine
 import org.json.JSONArray
@@ -84,6 +89,7 @@ data class GlanceDataState(
     val media: MediaPlaybackState = MediaPlaybackState(),
     val lyrics: LyricsState = LyricsState.Idle,
     val spotifyConnect: SpotifyConnectState = SpotifyConnectState(),
+    val googleAccount: GoogleAccountState = GoogleAccountState(),
     val customPlaylists: List<HubPlaylistItem> = emptyList(),
     val smartHome: SmartHomeState = SmartHomeState(),
     val gemini: GeminiUiState = GeminiUiState(),
@@ -166,6 +172,7 @@ class LauncherViewModel(
     private val mediaRepository: MediaRepository,
     private val lyricsRepository: LyricsRepository,
     private val spotifyConnectRepository: SpotifyConnectRepository,
+    private val googleAccountRepository: GoogleAccountRepository,
     private val playlistsRepository: PlaylistsRepository,
     private val smartHomeRepository: SmartHomeRepository,
     private val dashboardPagesRepository: DashboardPagesRepository,
@@ -217,16 +224,23 @@ class LauncherViewModel(
                 appUpdateRepository.state,
                 wakeWordEngine.state,
                 playlistsRepository.customPlaylists,
-            ) { geminiState, updateState, wakeState, customPlaylists ->
-                Quad(geminiState, updateState, wakeState, customPlaylists)
+                googleAccountRepository.state,
+            ) { geminiState, updateState, wakeState, customPlaylists, googleState ->
+                Quint(geminiState, updateState, wakeState, customPlaylists, googleState)
             },
-        ) { mediaState, lyricsState, spotifyState, smartHomeState, extrasQuad ->
-            Quint(mediaState, lyricsState, spotifyState, smartHomeState, extrasQuad)
+        ) { mediaState, lyricsState, spotifyState, smartHomeState, extrasQuint ->
+            Quint(mediaState, lyricsState, spotifyState, smartHomeState, extrasQuint)
         },
-    ) { base, hasCalPerm, tasks, timing, mediaExtras ->
+    ) { base, hasCalPerm, localTasks, timing, mediaExtras ->
+        val googleState = mediaExtras.fifth.fifth
+        val resolvedTasks = if (googleState.isConnected && googleState.googleTasksListId != null) {
+            googleState.googleTasks
+        } else {
+            localTasks
+        }
         base.copy(
             hasCalendarPermission = hasCalPerm,
-            tasks = tasks,
+            tasks = resolvedTasks,
             nextAlarmText = timing.first,
             activeTimers = timing.second,
             nowElapsedMillis = timing.third,
@@ -239,6 +253,7 @@ class LauncherViewModel(
             appUpdate = mediaExtras.fifth.second,
             wakeWord = mediaExtras.fifth.third,
             customPlaylists = mediaExtras.fifth.fourth,
+            googleAccount = googleState,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -380,6 +395,9 @@ class LauncherViewModel(
             calendarRepository.refreshUpcomingEvents()
             if (spotifyConnectRepository.state.value.isConnected) {
                 spotifyConnectRepository.refreshRemoteState()
+            }
+            if (googleAccountRepository.state.value.isConnected) {
+                googleAccountRepository.syncAll()
             }
         }
     }
@@ -741,9 +759,70 @@ class LauncherViewModel(
 
                 "add_task" -> {
                     val title = args.optString("title").trim()
-                    if (title.isNotEmpty()) tasksStore.addTask(title)
-                    JSONObject().put("ok", title.isNotEmpty()).put("title", title).toString() to
-                        "Added task: $title"
+                    var syncedCloud = false
+                    if (title.isNotEmpty()) {
+                        if (googleAccountRepository.state.value.isConnected) {
+                            syncedCloud = googleAccountRepository.addGoogleTask(title)
+                        }
+                        if (!syncedCloud) {
+                            tasksStore.addTask(title)
+                        }
+                    }
+                    JSONObject()
+                        .put("ok", title.isNotEmpty())
+                        .put("title", title)
+                        .put("synced_to_google_tasks", syncedCloud)
+                        .toString() to if (syncedCloud) "Google Tasks: $title" else "Added task: $title"
+                }
+
+                "create_calendar_event" -> {
+                    val title = args.optString("title").trim()
+                    val startIso = args.optString("start_iso").trim()
+                    val durationMins = args.optInt("duration_minutes", 60)
+                    val description = args.optString("description").trim().takeIf { it.isNotEmpty() }
+                    val (ok, msg) = googleAccountRepository.createCalendarEvent(
+                        title = title,
+                        startIso = startIso,
+                        durationMinutes = durationMins,
+                        description = description,
+                    )
+                    if (ok) {
+                        calendarRepository.refreshUpcomingEvents()
+                    }
+                    JSONObject()
+                        .put("ok", ok)
+                        .put("message", msg)
+                        .put("title", title)
+                        .put("start_iso", startIso)
+                        .toString() to if (ok) "Calendar: $title" else ""
+                }
+
+                "check_emails" -> {
+                    val query = args.optString("query").ifBlank { "is:unread in:inbox" }
+                    val maxResults = args.optInt("max_results", 5).coerceIn(1, 8)
+                    if (!googleAccountRepository.state.value.isConnected) {
+                        JSONObject()
+                            .put("ok", false)
+                            .put("error", "Google Account not connected in Smart Hub Settings")
+                            .toString() to ""
+                    } else {
+                        val (ok, emails) = googleAccountRepository.fetchUnreadEmails(maxResults, query)
+                        val arr = JSONArray()
+                        emails.forEach { email ->
+                            arr.put(
+                                JSONObject()
+                                    .put("sender", email.sender)
+                                    .put("subject", email.subject)
+                                    .put("snippet", email.snippet)
+                                    .put("important", email.isImportant),
+                            )
+                        }
+                        JSONObject()
+                            .put("ok", ok)
+                            .put("unread_count", googleAccountRepository.state.value.unreadEmailCount)
+                            .put("emails", arr)
+                            .toString() to "Checked Gmail (${emails.size})"
+                    }
                 }
 
                 "get_hub_snapshot" -> {
@@ -769,6 +848,11 @@ class LauncherViewModel(
                     }
                     obj.put("tasks", taskArr)
                     obj.put("default_music_service", snap.settings.defaultMusicService.displayName)
+                    obj.put("google_account_connected", snap.googleAccount.isConnected)
+                    obj.put("unread_email_count", snap.googleAccount.unreadEmailCount)
+                    val ytPlArr = JSONArray()
+                    snap.googleAccount.youtubePlaylists.take(12).forEach { ytPlArr.put(it.name) }
+                    obj.put("youtube_music_playlists", ytPlArr)
                     snap.media.activeSession?.let { m ->
                         obj.put(
                             "now_playing",
@@ -1292,17 +1376,42 @@ class LauncherViewModel(
         }
     }
 
-    // Tasks & Quick Timers
+    // Tasks & Quick Timers (two-way Google Tasks sync when connected; local fallback otherwise)
     fun addTask(title: String) {
-        viewModelScope.launch { tasksStore.addTask(title) }
+        viewModelScope.launch {
+            if (googleAccountRepository.state.value.isConnected) {
+                val synced = googleAccountRepository.addGoogleTask(title)
+                if (synced) {
+                    showFeedback("Added \"$title\" to Google Tasks")
+                    return@launch
+                }
+            }
+            tasksStore.addTask(title)
+        }
     }
 
     fun toggleTask(id: String) {
-        viewModelScope.launch { tasksStore.toggleTask(id) }
+        viewModelScope.launch {
+            if (googleAccountRepository.state.value.isConnected &&
+                googleAccountRepository.state.value.googleTasksListId != null
+            ) {
+                googleAccountRepository.toggleGoogleTask(id)
+            } else {
+                tasksStore.toggleTask(id)
+            }
+        }
     }
 
     fun deleteTask(id: String) {
-        viewModelScope.launch { tasksStore.deleteTask(id) }
+        viewModelScope.launch {
+            if (googleAccountRepository.state.value.isConnected &&
+                googleAccountRepository.state.value.googleTasksListId != null
+            ) {
+                googleAccountRepository.deleteGoogleTask(id)
+            } else {
+                tasksStore.deleteTask(id)
+            }
+        }
     }
 
     fun startQuickTimer(label: String, minutes: Int) {
@@ -1620,6 +1729,61 @@ class LauncherViewModel(
         }
     }
 
+    // Native Google Account Hub (YouTube Music Playlists, Two-Way Tasks, Calendar Events, Gmail)
+    fun beginConnectGoogleAccount(onNeedsConsent: (IntentSender) -> Unit) {
+        viewModelScope.launch {
+            when (val res = googleAccountRepository.beginConnect()) {
+                is GoogleAuthBeginResult.NeedsConsent -> onNeedsConsent(res.intentSender)
+                is GoogleAuthBeginResult.Connected -> showFeedback(res.message)
+                is GoogleAuthBeginResult.Failed -> showFeedback(res.message)
+            }
+        }
+    }
+
+    fun handleGoogleAuthResult(data: Intent?) {
+        viewModelScope.launch {
+            val (_, msg) = googleAccountRepository.handleAuthActivityResult(data)
+            showFeedback(msg)
+        }
+    }
+
+    fun syncGoogleAccount() {
+        viewModelScope.launch {
+            if (googleAccountRepository.state.value.isConnected) {
+                googleAccountRepository.syncAll()
+                showFeedback("Synced Google Account")
+            } else {
+                showFeedback("Connect your Google Account in Settings first")
+            }
+        }
+    }
+
+    fun disconnectGoogleAccount() {
+        viewModelScope.launch {
+            googleAccountRepository.disconnect()
+            showFeedback("Disconnected Google Account")
+        }
+    }
+
+    fun loadYouTubePlaylistTracks(playlistId: String) {
+        viewModelScope.launch {
+            googleAccountRepository.loadTracksForPlaylist(playlistId)
+        }
+    }
+
+    fun playYouTubeTrack(track: YouTubePlaylistTrack) {
+        val opened = mediaRepository.openYouTubeMusicTrack(track.watchUrl, track.title)
+        if (opened) {
+            showFeedback("Starting \"${track.title}\" on YouTube Music")
+            viewModelScope.launch {
+                kotlinx.coroutines.delay(2_200L)
+                mediaRepository.refreshAccessAndSessions()
+            }
+        } else {
+            showFeedback("YouTube Music is not installed on this tablet")
+        }
+    }
+
     // Smart Home Controls (Home Assistant / Google Home / Demo)
     fun setSmartHomeProvider(provider: SmartHomeProvider) {
         viewModelScope.launch { smartHomeRepository.setProvider(provider) }
@@ -1887,6 +2051,7 @@ class LauncherViewModel(
         private val mediaRepository: MediaRepository,
         private val lyricsRepository: LyricsRepository,
         private val spotifyConnectRepository: SpotifyConnectRepository,
+        private val googleAccountRepository: GoogleAccountRepository,
         private val playlistsRepository: PlaylistsRepository,
         private val smartHomeRepository: SmartHomeRepository,
         private val dashboardPagesRepository: DashboardPagesRepository,
@@ -1910,6 +2075,7 @@ class LauncherViewModel(
                 mediaRepository = mediaRepository,
                 lyricsRepository = lyricsRepository,
                 spotifyConnectRepository = spotifyConnectRepository,
+                googleAccountRepository = googleAccountRepository,
                 playlistsRepository = playlistsRepository,
                 smartHomeRepository = smartHomeRepository,
                 dashboardPagesRepository = dashboardPagesRepository,

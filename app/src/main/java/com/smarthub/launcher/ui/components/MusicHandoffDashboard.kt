@@ -55,11 +55,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smarthub.launcher.data.model.DefaultMusicService
+import com.smarthub.launcher.data.model.GoogleAccountState
 import com.smarthub.launcher.data.model.HubPlaylistItem
 import com.smarthub.launcher.data.model.LastPlayedLocalTrack
 import com.smarthub.launcher.data.model.MediaPlaybackState
 import com.smarthub.launcher.data.model.SpotifyConnectState
 import com.smarthub.launcher.data.model.SpotifyRemoteTrack
+import com.smarthub.launcher.data.model.YouTubePlaylistTrack
 import com.smarthub.launcher.ui.theme.HubVisualStyle
 
 private val QuickPlayPresets = listOf(
@@ -90,11 +92,14 @@ fun MusicHandoffDashboard(
     defaultService: DefaultMusicService,
     media: MediaPlaybackState,
     spotifyConnect: SpotifyConnectState,
+    googleAccount: GoogleAccountState,
     customPlaylists: List<HubPlaylistItem>,
     style: HubVisualStyle,
     onSelectDefaultService: (DefaultMusicService) -> Unit,
     onContinueSpotifyOnTablet: (SpotifyRemoteTrack?) -> Unit,
     onRefreshSpotify: () -> Unit,
+    onConnectGoogleAccount: () -> Unit,
+    onSyncGoogleAccount: () -> Unit,
     onRefreshSessions: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -102,6 +107,8 @@ fun MusicHandoffDashboard(
     onPlayQuickQuery: (String) -> Unit,
     onPlayRecentTrack: (LastPlayedLocalTrack) -> Unit,
     onPlayPlaylist: (HubPlaylistItem) -> Unit,
+    onPlayYouTubeTrack: (YouTubePlaylistTrack) -> Unit,
+    onLoadYouTubePlaylistTracks: (String) -> Unit,
     onAddCustomPlaylist: (name: String, service: DefaultMusicService, uriOrUrl: String?) -> Unit,
     onRemoveCustomPlaylist: (String) -> Unit,
     onLaunchSpotify: () -> Unit,
@@ -330,11 +337,16 @@ fun MusicHandoffDashboard(
                             PlaylistsBrowserPanel(
                                 defaultService = defaultService,
                                 spotifyConnect = spotifyConnect,
+                                googleAccount = googleAccount,
                                 customPlaylists = customPlaylists,
                                 style = style,
                                 onPlayPlaylist = onPlayPlaylist,
+                                onPlayYouTubeTrack = onPlayYouTubeTrack,
+                                onLoadYouTubePlaylistTracks = onLoadYouTubePlaylistTracks,
                                 onAddCustomPlaylist = onAddCustomPlaylist,
                                 onRemoveCustomPlaylist = onRemoveCustomPlaylist,
+                                onConnectGoogleAccount = onConnectGoogleAccount,
+                                onSyncGoogleAccount = onSyncGoogleAccount,
                                 onRefreshSpotify = onRefreshSpotify,
                                 onOpenSettings = onOpenSettings,
                                 modifier = Modifier
@@ -345,6 +357,7 @@ fun MusicHandoffDashboard(
 
                         MusicDeckRightTab.RECENT -> {
                             RecentTracksPanel(
+                                defaultService = defaultService,
                                 spotifyConnect = spotifyConnect,
                                 localRecent = media.recentLocalTracks,
                                 style = style,
@@ -672,6 +685,7 @@ private fun NowPlayingIdleControlDeck(
 
 @Composable
 private fun RecentTracksPanel(
+    defaultService: DefaultMusicService,
     spotifyConnect: SpotifyConnectState,
     localRecent: List<LastPlayedLocalTrack>,
     style: HubVisualStyle,
@@ -679,7 +693,9 @@ private fun RecentTracksPanel(
     onPlayLocalTrack: (LastPlayedLocalTrack) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val hasSpotifyRecent = spotifyConnect.isConnected && spotifyConnect.recentTracks.isNotEmpty()
+    val hasSpotifyRecent = defaultService == DefaultMusicService.SPOTIFY &&
+        spotifyConnect.isConnected &&
+        spotifyConnect.recentTracks.isNotEmpty()
     if (!hasSpotifyRecent && localRecent.isEmpty()) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Text(

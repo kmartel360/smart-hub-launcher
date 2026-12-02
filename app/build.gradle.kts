@@ -19,8 +19,8 @@ android {
         applicationId = "com.smarthub.launcher"
         minSdk = 35
         targetSdk = 36
-        versionCode = 19
-        versionName = "0.12.0-glass-controls"
+        versionCode = 20
+        versionName = "0.13.0-google-hub"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -70,6 +70,7 @@ dependencies {
 
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
     implementation(libs.vosk.android)
     implementation("net.java.dev.jna:jna:5.18.1@aar")
 
